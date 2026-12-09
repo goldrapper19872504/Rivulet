@@ -1323,7 +1323,6 @@
 				version = 7.50.0;
 			};
 			traits = (
-				DolbyVisionFelCurves,
 			);
 		};
 		B2000020AAAA000000000002 /* XCRemoteSwiftPackageReference "LibassBuild" */ = {
