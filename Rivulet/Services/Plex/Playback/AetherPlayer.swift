@@ -911,8 +911,8 @@ final class AetherPlayer: PlayerProtocol {
                 dvrWindowSeconds: role == .fullscreen ? 1800 : 120,
                 nativeRemoteHLS: nativeRemoteHLS,
                 preserveASSMarkup: true,
-                probesize: 5 * 1024 * 1024,
-                maxAnalyzeDuration: 5_000_000,
+                probesize: 512 * 1024,
+                maxAnalyzeDuration: 1_000_000,
                 // Honor the user's saved audio/subtitle language preferences, same
                 // as VOD, so the right tracks are picked on the first frame.
                 preferredAudioLanguages: Self.livePreferredAudioLanguages(),
