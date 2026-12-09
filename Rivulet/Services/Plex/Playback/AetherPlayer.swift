@@ -1238,7 +1238,7 @@ final class AetherPlayer: PlayerProtocol {
         // rendered bed (lossless PCM, APAC on AirPlay) instead of 7.1 without them.
         if Self.buildsHeightAudio,
            let layout = SpatialSpeakerLayout(rawValue: UserDefaults.standard.string(forKey: Self.heightSpeakersKey) ?? "") {
-            options.objectAudioRendering = .render(layout)
+            options.objectAudioRendering = .apac(layout)
         }
         // Settings > Playback > Dolby Vision (#811). The engine doesn't check the panel for the
         // dual-layer route, so keep the native route where the TV can't show Dolby Vision.
