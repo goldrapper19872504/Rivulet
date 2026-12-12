@@ -2408,13 +2408,13 @@ final class LiveTVAetherPlayerViewController: UIViewController {
     }
 
     /// Next or previous channel in guide order, wrapping at the ends.
-    private func zapChannel(by offset: Int) {
+    private func zapChannel(by offset: Int, showControls: Bool = true) {
         let channels = LiveTVDataStore.shared.channels
         guard !channels.isEmpty,
               let index = channels.firstIndex(where: { $0.id == channel.id }) else { return }
         let next = channels[(index + offset % channels.count + channels.count) % channels.count]
         switchChannel(to: next)
-        flashTimeline()
+        if showControls { flashTimeline() }
     }
 
     // MARK: - Failure ladder
@@ -2802,6 +2802,28 @@ extension LiveTVAetherPlayerViewController: PlayerRemoteInputHost {
     func scrubInDirection(forward: Bool) { shuttleScrub(forward: forward) }
 
     func contentVerticalBegan() { railWasUpAtVerticalPress = railVisible }
+
+    /// Physical arrows zap directly on live video. Swipes and focused controls
+    /// retain their existing behavior; paused and scrubbing sessions keep seek input.
+    func handleContentArrow(_ type: UIPress.PressType) -> Bool {
+        guard channelSidebar == nil, activePanel == nil, descriptionOverlay == nil,
+              !controlsFocusMode, !scrub.isScrubbing, !isUserPaused else { return false }
+        switch type {
+        case .upArrow, .downArrow:
+            let channels = LiveTVDataStore.shared.channels
+            guard channels.count > 1, channels.contains(where: { $0.id == channel.id }) else { return false }
+            hideRail()
+            zapChannel(by: type == .upArrow ? 1 : -1, showControls: false)
+            return true
+        case .rightArrow:
+            guard !LiveTVDataStore.shared.channels.isEmpty else { return false }
+            hideRail()
+            openChannelSidebar()
+            return true
+        default:
+            return false
+        }
+    }
 
     func focusControls(on landing: PlayerControlsLanding) {
         flashTimeline()

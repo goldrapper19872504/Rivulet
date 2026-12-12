@@ -70,6 +70,8 @@ protocol PlayerRemoteInputHost: AnyObject {
     func openSideList()
     /// Called first on an Up/Down from the content state, before the chrome is read.
     func contentVerticalBegan()
+    /// A physical arrow may have a host-specific action on the bare picture.
+    func handleContentArrow(_ type: UIPress.PressType) -> Bool
     /// Down with something to offer instead of the Info pane (VOD: Insights over the pause screen).
     func openPauseInsightsIfOffered() -> Bool
     /// A focused view other than the content anchor that still wants this press (VOD: the skip pill).
@@ -99,6 +101,7 @@ extension PlayerRemoteInputHost {
     func chapterSnap() {}
     func animatePlaybackToggle(_ body: () -> Void) { body() }
     func contentVerticalBegan() {}
+    func handleContentArrow(_ type: UIPress.PressType) -> Bool { false }
     func openPauseInsightsIfOffered() -> Bool { false }
     func claimsContentPress(focusedView: UIView, type: UIPress.PressType) -> Bool { false }
     func closeHostLayer(for source: PlayerBackSource) -> Bool { false }
@@ -476,6 +479,7 @@ final class PlayerRemoteInput: NSObject, UIGestureRecognizerDelegate {
     }
 
     private func beginContentArrow(_ type: UIPress.PressType) {
+        if host?.handleContentArrow(type) == true { return }
         switch type {
         case .upArrow:
             handleContentVertical(up: true)
