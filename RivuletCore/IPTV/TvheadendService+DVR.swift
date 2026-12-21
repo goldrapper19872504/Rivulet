@@ -70,6 +70,15 @@ extension TvheadendService {
         }
     }
 
+    /// Fetch completed recordings independently of upcoming timers.
+    func finishedRecordings() async throws -> [TvheadendRecording] {
+        try await dvr {
+            Self.recordings(from: try await self.json(self.url("api/dvr/entry/grid_finished",
+                                                               ["limit": "1000", "sort": "start", "dir": "DESC"])))
+                .filter { $0.status == .completed }
+        }
+    }
+
     func rules() async throws -> [TvheadendRule] {
         try await dvr { Self.rules(from: try await self.json(self.url("api/dvr/autorec/grid", ["limit": "1000"]))) }
     }

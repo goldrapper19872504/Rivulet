@@ -2415,6 +2415,7 @@ final class LiveTVAetherPlayerViewController: UIViewController {
         let next = channels[(index + offset % channels.count + channels.count) % channels.count]
         switchChannel(to: next)
         if showControls { flashTimeline() }
+        else { noticeView.show(next.name, for: 2) }
     }
 
     // MARK: - Failure ladder
@@ -2809,16 +2810,14 @@ extension LiveTVAetherPlayerViewController: PlayerRemoteInputHost {
         guard channelSidebar == nil, activePanel == nil, descriptionOverlay == nil,
               !controlsFocusMode, !scrub.isScrubbing, !isUserPaused else { return false }
         switch type {
-        case .upArrow, .downArrow:
+        case .upArrow, .downArrow, .leftArrow, .rightArrow:
+            // While the playback controls are visible, horizontal arrows remain
+            // available to the transport. On bare live video all four can zap.
+            if railVisible && (type == .leftArrow || type == .rightArrow) { return false }
             let channels = LiveTVDataStore.shared.channels
             guard channels.count > 1, channels.contains(where: { $0.id == channel.id }) else { return false }
             hideRail()
-            zapChannel(by: type == .upArrow ? 1 : -1, showControls: false)
-            return true
-        case .rightArrow:
-            guard !LiveTVDataStore.shared.channels.isEmpty else { return false }
-            hideRail()
-            openChannelSidebar()
+            zapChannel(by: (type == .upArrow || type == .rightArrow) ? 1 : -1, showControls: false)
             return true
         default:
             return false

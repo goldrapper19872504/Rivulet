@@ -1534,6 +1534,33 @@ class LiveTVDataStore: ObservableObject {
         if all != scheduledRecordings { scheduledRecordings = all }
     }
 
+    /// Ready-to-watch Tvheadend files are intentionally separate from guide timers.
+    func finishedTvheadendRecordings() async throws -> [LiveTVScheduledRecording] {
+        var all: [LiveTVScheduledRecording] = []
+        for source in sources where source.sourceType == .tvheadend {
+            guard let provider = providers[source.id] as? IPTVProvider,
+                  let service = await provider.tvheadendService else { continue }
+            let finished = try await service.finishedRecordings()
+            all.append(contentsOf: finished.map { recording in
+                LiveTVScheduledRecording(
+                    id: recording.uuid, sourceId: source.id, title: recording.title,
+                    subtitle: recording.subtitle, startTime: recording.start, endTime: recording.stop,
+                    status: recording.status, channelName: recording.channelName, channelId: nil,
+                    programGuid: nil, ruleId: nil, posterURL: nil)
+            })
+        }
+        return all.sorted { $0.startTime > $1.startTime }
+    }
+
+    func recordingPlaybackURL(for recording: LiveTVScheduledRecording) async throws -> URL {
+        guard recording.status == .completed,
+              let provider = providers[recording.sourceId] as? IPTVProvider,
+              let service = await provider.tvheadendService else {
+            throw LiveTVRecordingError.notSupported
+        }
+        return try await service.ticketedRecordingURL(recordingUUID: recording.id)
+    }
+
     func cancel(_ recording: LiveTVScheduledRecording) async throws {
         guard let provider = recordingProvider(for: recording.sourceId) else {
             throw LiveTVRecordingError.notSupported

@@ -8,16 +8,18 @@
 //  Recordings across every Live TV source that records: what is coming up (or
 //  recording right now), and the standing rules behind them. Selecting a row
 //  offers what can be done with it — cancel an airing, cancel a series,
-//  remove a rule. Finished recordings are library content and live in the
-//  library, not here.
+//  remove a rule. Finished Tvheadend recordings are shown here because they
+//  do not belong to a Plex or Jellyfin library.
 //
 
 import UIKit
+import SwiftUI
 
 final class LiveRecordingsViewController: UIViewController {
 
     private enum Row: Hashable {
         case recording(LiveTVScheduledRecording)
+        case finished(LiveTVScheduledRecording)
         case rule(LiveTVRecordingRule)
         case message(String)
     }
@@ -88,11 +90,26 @@ final class LiveRecordingsViewController: UIViewController {
             let store = LiveTVDataStore.shared
             await store.refreshScheduledRecordings()
             let rules = await store.recordingRules()
+            let finished: Result<[LiveTVScheduledRecording], Error>
+            do { finished = .success(try await store.finishedTvheadendRecordings()) }
+            catch { finished = .failure(error) }
             guard let self else { return }
             self.spinner.stopAnimating()
 
             let active = store.scheduledRecordings.filter { $0.status == .scheduled || $0.status == .recording }
             var sections: [Section] = []
+            if store.sources.contains(where: { $0.sourceType == .tvheadend }) {
+                let rows: [Row]
+                switch finished {
+                case .success(let recordings):
+                    rows = recordings.isEmpty
+                        ? [.message(String(localized: "No finished recordings."))]
+                        : recordings.map { .finished($0) }
+                case .failure:
+                    rows = [.message(String(localized: "Couldn't load finished recordings. Check Tvheadend recording permissions."))]
+                }
+                sections.append(Section(title: String(localized: "Available Recordings"), rows: rows))
+            }
             sections.append(Section(
                 title: String(localized: "Upcoming"),
                 rows: active.isEmpty
@@ -116,6 +133,9 @@ final class LiveRecordingsViewController: UIViewController {
         var actions: [TileMenuAction] = []
         let header: TileMenuHeader
         switch row {
+        case .finished(let recording):
+            playFinished(recording)
+            return
         case .recording(let recording):
             header = TileMenuHeader(title: recording.title, detail: detailLine(for: recording))
             actions.append(TileMenuAction(
@@ -149,6 +169,14 @@ final class LiveRecordingsViewController: UIViewController {
         let frame = cell.map { $0.convert($0.bounds, to: nil) }
         let popup = TileMenuPopupViewController(sections: [actions], sourceFrame: frame, header: header)
         present(popup, animated: false)
+    }
+
+    private func playFinished(_ recording: LiveTVScheduledRecording) {
+        let player = UIHostingController(rootView: FinishedTvheadendPlayer(recording: recording) { [weak self] in
+            self?.dismiss(animated: true)
+        })
+        player.modalPresentationStyle = .fullScreen
+        present(player, animated: true)
     }
 
     private func perform(_ change: @escaping @MainActor () async throws -> Void) {
@@ -187,6 +215,9 @@ extension LiveRecordingsViewController: UITableViewDataSource, UITableViewDelega
         let cell = tableView.dequeueReusableCell(withIdentifier: LiveRecordingCell.reuseID, for: indexPath)
             as! LiveRecordingCell
         switch sections[indexPath.section].rows[indexPath.row] {
+        case .finished(let recording):
+            cell.configure(title: recording.title, detail: detailLine(for: recording),
+                           isRecordingNow: false, selectable: true)
         case .recording(let recording):
             cell.configure(title: recording.title, detail: detailLine(for: recording),
                            isRecordingNow: recording.status == .recording, selectable: true)
@@ -336,4 +367,88 @@ private final class LiveRecordingSectionHeader: UITableViewHeaderFooterView {
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
     func setTitle(_ title: String) { label.text = title.uppercased() }
+}
+
+
+// A recording is a finite file, not a live channel: use the existing Aether
+// engine in its normal on-demand mode. Do not start a tuner or live keepalive.
+private struct FinishedTvheadendPlayer: View {
+    let recording: LiveTVScheduledRecording
+    let close: () -> Void
+    @State private var player = AetherPlayer()
+    @State private var playing = false
+    @State private var ready = false
+    @State private var position: TimeInterval = 0
+    @State private var duration: TimeInterval = 0
+    @State private var failure: String?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            AetherVideoSurfaceView(player: player)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    if let failure {
+                        Text(failure).padding(40)
+                    } else if !ready {
+                        ProgressView()
+                    }
+                }
+            Text(recording.title).font(.headline)
+            ProgressView(value: max(0, min(position, duration)), total: max(1, duration))
+                .padding(.horizontal, 60)
+            HStack(spacing: 24) {
+                Text(clock(position))
+                Button { Task { await player.seekRelative(by: -30) } } label: {
+                    Image(systemName: "gobackward.30")
+                }.disabled(!ready)
+                Button { togglePlayback() } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                }.disabled(!ready)
+                Button { Task { await player.seekRelative(by: 30) } } label: {
+                    Image(systemName: "goforward.30")
+                }.disabled(!ready)
+                Text(clock(duration))
+                Button(String(localized: "Close"), action: close)
+            }
+            .padding(.bottom, 24)
+        }
+        .background(Color.black)
+        .onExitCommand(perform: close)
+        .onPlayPauseCommand { if ready { togglePlayback() } }
+        .task {
+            do {
+                let url = try await LiveTVDataStore.shared.recordingPlaybackURL(for: recording)
+                try Task.checkCancellation()
+                try await player.load(url: url, headers: nil, startTime: nil)
+                try Task.checkCancellation()
+                ready = true
+                player.play()
+            } catch is CancellationError {
+                player.stop()
+            } catch {
+                failure = String(localized: "This recording couldn't be played. Check Tvheadend recording permissions.")
+            }
+        }
+        .onReceive(player.playbackStatePublisher) { state in
+            playing = state == .playing
+            if case .failed(let error) = state { failure = error.userFacingDescription }
+        }
+        .onReceive(player.timePublisher) { time in
+            if time.isFinite { position = time }
+        }
+        .onReceive(player.durationPublisher) { value in
+            if value.isFinite { duration = max(0, value) }
+        }
+        .onDisappear { player.stop() }
+    }
+
+    private func togglePlayback() {
+        if player.isPlaying { player.pause() } else { player.play() }
+    }
+
+    private func clock(_ value: TimeInterval) -> String {
+        guard value.isFinite, value >= 0, value < Double(Int.max) else { return "0:00" }
+        let seconds = Int(value)
+        return String(format: "%d:%02d:%02d", seconds / 3600, seconds / 60 % 60, seconds % 60)
+    }
 }

@@ -39,21 +39,55 @@ struct LiveTVContainerView: View {
 
     @AppStorage("liveTVLayout") private var liveTVLayoutRaw = LiveTVLayout.fallback.rawValue
     @StateObject private var dataStore = LiveTVDataStore.shared
+    @State private var showRecordings = false
 
     private var layout: LiveTVLayout {
         LiveTVLayout(rawValue: liveTVLayoutRaw) ?? .fallback
     }
 
     var body: some View {
-        Group {
-            switch layout {
-            case .guide:
-                GuideLayoutView(sourceIdFilter: sourceIdFilter)
-            case .browse:
-                LiveBrowseBridge(sourceIdFilter: sourceIdFilter)
-                    .ignoresSafeArea()
-                    .id(sourceIdFilter ?? "all")
+        VStack(spacing: 0) {
+            HStack(spacing: 24) {
+                Button {
+                    liveTVLayoutRaw = LiveTVLayout.browse.rawValue
+                } label: {
+                    Label(String(localized: "Live TV"), systemImage: "play.rectangle")
+                }
+                .tint(layout == .browse ? .accentColor : .secondary)
+                Button {
+                    liveTVLayoutRaw = LiveTVLayout.guide.rawValue
+                } label: {
+                    Label(String(localized: "Guide"), systemImage: "calendar")
+                }
+                .tint(layout == .guide ? .accentColor : .secondary)
+                if dataStore.hasRecordingSources || dataStore.sources.contains(where: { $0.sourceType == .tvheadend }) {
+                    Button {
+                        showRecordings = true
+                    } label: {
+                        Label(String(localized: "Recordings"), systemImage: "record.circle")
+                    }
+                }
+                Spacer(minLength: 0)
             }
+            .padding(.horizontal, 60)
+            .padding(.vertical, 12)
+            .buttonStyle(.bordered)
+            Group {
+                switch layout {
+                case .guide:
+                    GuideLayoutView(sourceIdFilter: sourceIdFilter)
+                case .browse:
+                    LiveBrowseBridge(sourceIdFilter: sourceIdFilter)
+                        .id(sourceIdFilter ?? "all")
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+        }
+        .fullScreenCover(isPresented: $showRecordings) {
+            LiveRecordingsBridge()
+                .ignoresSafeArea()
+                .onExitCommand { showRecordings = false }
         }
         .task {
             // Elevate EPG loading priority when user visits Live TV
@@ -78,6 +112,14 @@ private struct LiveBrowseBridge: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ uiViewController: LiveBrowseViewController, context: Context) {}
+}
+
+private struct LiveRecordingsBridge: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> LiveRecordingsViewController {
+        LiveRecordingsViewController()
+    }
+
+    func updateUIViewController(_ uiViewController: LiveRecordingsViewController, context: Context) {}
 }
 
 #Preview {

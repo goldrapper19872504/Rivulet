@@ -246,4 +246,28 @@ final class TvheadendServiceTests: XCTestCase {
             XCTAssertFalse(url.contains("p/ss") || url.contains("w@rd") || url.contains("p%2Fss"), url)
         }
     }
+
+    func test_finishedRecordingsUsesFinishedGridAndOmitsFailed() async throws {
+        let grid: [String: Any] = ["entries": [
+            ["uuid": "ready", "disp_title": "Movie", "start": 100, "stop": 200, "sched_status": "completed"],
+            ["uuid": "bad", "disp_title": "Failed", "start": 100, "stop": 200, "sched_status": "completedError"]
+        ]]
+        mock("api/dvr/entry/grid_finished?limit=1000&sort=start&dir=DESC",
+             try JSONSerialization.data(withJSONObject: grid))
+        let recordings = try await service().finishedRecordings()
+        XCTAssertEqual(recordings.map(\.uuid), ["ready"])
+    }
+
+    func test_recordingTicketSelectsRequestedRecording() async throws {
+        let playlist = """
+        #EXTM3U
+        http://tvh.test:9981/dvrfile/another?ticket=other
+        http://foreign.test:9981/dvrfile/ready?ticket=wrong
+        http://tvh.test:9981/dvrfile/ready?ticket=expected
+        """
+        mock("playlist/ticket/recordings", Data(playlist.utf8))
+        let url = try await service().ticketedRecordingURL(recordingUUID: "ready")
+        XCTAssertEqual(url.absoluteString, "http://tvh.test:9981/dvrfile/ready?ticket=expected")
+    }
+
 }

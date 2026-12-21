@@ -146,6 +146,28 @@ actor TvheadendService {
         return url
     }
 
+    /// Request a fresh DVR ticket for each playback; never cache the ticket.
+    func ticketedRecordingURL(recordingUUID: String) async throws -> URL {
+        let data = try await fetch(url("playlist/ticket/recordings"), limit: BoundedDownload.playlistLimit)
+        guard let url = Self.recordingTicketURL(fromPlaylist: data, server: account.server, recordingUUID: recordingUUID) else {
+            throw TvheadendError.noTicket
+        }
+        return url
+    }
+
+    nonisolated static func recordingTicketURL(fromPlaylist data: Data, server: URL, recordingUUID: String) -> URL? {
+        String(decoding: data, as: UTF8.self)
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty && !$0.hasPrefix("#") }
+            .compactMap { URL(string: $0, relativeTo: server)?.absoluteURL }
+            .first { candidate in
+                candidate.path.hasSuffix("/dvrfile/\(recordingUUID)") &&
+                candidate.host == server.host && candidate.scheme == server.scheme &&
+                candidate.port == server.port
+            }
+    }
+
     func json(_ url: URL, loginCheck: Bool = false, limit: Int = BoundedDownload.playlistLimit) async throws -> Any {
         let (data, response) = try await BoundedDownload.data(for: URLRequest(url: url), limit: limit,
                                                               configuration: session.configuration,
