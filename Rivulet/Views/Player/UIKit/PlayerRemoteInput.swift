@@ -72,6 +72,7 @@ protocol PlayerRemoteInputHost: AnyObject {
     func contentVerticalBegan()
     /// A physical arrow may have a host-specific action on the bare picture.
     func handleContentArrow(_ type: UIPress.PressType) -> Bool
+    var handlesContentDirectionalSwipes: Bool { get }
     /// Down with something to offer instead of the Info pane (VOD: Insights over the pause screen).
     func openPauseInsightsIfOffered() -> Bool
     /// A focused view other than the content anchor that still wants this press (VOD: the skip pill).
@@ -102,6 +103,7 @@ extension PlayerRemoteInputHost {
     func animatePlaybackToggle(_ body: () -> Void) { body() }
     func contentVerticalBegan() {}
     func handleContentArrow(_ type: UIPress.PressType) -> Bool { false }
+    var handlesContentDirectionalSwipes: Bool { false }
     func openPauseInsightsIfOffered() -> Bool { false }
     func claimsContentPress(focusedView: UIView, type: UIPress.PressType) -> Bool { false }
     func closeHostLayer(for source: PlayerBackSource) -> Bool { false }
@@ -227,17 +229,35 @@ final class PlayerRemoteInput: NSObject, UIGestureRecognizerDelegate {
         // Nor in a ring jog or a swipe-scrub; a swipe that acts here spends the touch.
         contentSwipeBinding = DirectionalInputBinding(
             gatedSwipesOn: contentAnchor,
-            directions: [.up, .down, .right],
+            directions: [.up, .down, .right, .left],
             shouldHandle: { [weak self] direction in
                 guard let self, !RemoteInputHandler.isClickpadDown,
                       !RemoteInputHandler.isRingJogging, !self.swipeScrubEntered else { return false }
+                if self.host?.handlesContentDirectionalSwipes == true {
+                    switch direction {
+                    case .up: return self.contentOwnsPress(.upArrow)
+                    case .down: return self.contentOwnsPress(.downArrow)
+                    case .left: return self.contentOwnsPress(.leftArrow)
+                    case .right: return self.contentOwnsPress(.rightArrow)
+                    default: return false
+                    }
+                }
+                if direction == .left { return false }
                 if direction == .right { return self.sideListSwipeAllowed }
                 return self.contentOwnsPress(direction == .up ? .upArrow : .downArrow)
             },
             onSwipe: { [weak self] direction in
                 guard let self else { return }
                 self.swipeTouchSpent = true
-                if direction == .right {
+                if self.host?.handlesContentDirectionalSwipes == true {
+                    switch direction {
+                    case .up: _ = self.host?.handleContentArrow(.upArrow)
+                    case .down: _ = self.host?.handleContentArrow(.downArrow)
+                    case .left: _ = self.host?.handleContentArrow(.leftArrow)
+                    case .right: _ = self.host?.handleContentArrow(.rightArrow)
+                    default: break
+                    }
+                } else if direction == .right {
                     self.host?.openSideList()
                 } else {
                     self.handleContentVertical(up: direction == .up)
@@ -510,6 +530,7 @@ final class PlayerRemoteInput: NSObject, UIGestureRecognizerDelegate {
     /// does: Up lands on the first tool button, Down opens the Info pane.
     func handleContentVertical(up: Bool) {
         guard let host else { return }
+        if host.handleContentArrow(up ? .upArrow : .downArrow) { return }
         if !up, !host.isScrubbing, host.openPauseInsightsIfOffered() { return }
         host.contentVerticalBegan()
         if host.isScrubbing {
