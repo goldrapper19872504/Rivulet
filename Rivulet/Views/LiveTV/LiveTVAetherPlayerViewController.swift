@@ -213,6 +213,7 @@ final class LiveTVAetherPlayerViewController: UIViewController {
 
     /// The channel list a right swipe brings in over the picture.
     private var channelSidebar: LiveChannelSidebarView?
+    private var channelPreview: LiveChannelPreviewStrip?
 
     /// One front door for transport input. A Play/Pause can reach this VC as a
     /// press and ALSO as a system remote command for the same click; both go
@@ -905,6 +906,7 @@ final class LiveTVAetherPlayerViewController: UIViewController {
             Task { @MainActor [weak self] in
                 self?.updateRailContent()
                 self?.channelSidebar?.refreshPrograms()
+                self?.channelPreview?.refreshPrograms()
             }
         }
     }
@@ -1082,7 +1084,7 @@ final class LiveTVAetherPlayerViewController: UIViewController {
         scrubberProxy.isFocusEnabled = railVisible && activePanel == nil
             && descriptionOverlay == nil && !progressBar.isHidden
         remoteInput.contentAnchor.isFocusEnabled = !controlsFocusMode && activePanel == nil
-            && descriptionOverlay == nil && channelSidebar == nil
+            && descriptionOverlay == nil && channelSidebar == nil && channelPreview == nil
     }
 
     /// Chrome auto-hides after a few idle seconds, same spirit as the VOD
@@ -1181,6 +1183,7 @@ final class LiveTVAetherPlayerViewController: UIViewController {
     }
 
     override var preferredFocusEnvironments: [UIFocusEnvironment] {
+        if let channelPreview { return [channelPreview] }
         if let channelSidebar { return [channelSidebar] }
         if let descriptionOverlay { return [descriptionOverlay] }
         // A pane leaves focus on its pill, as AVKit's tabs do.
@@ -1805,6 +1808,7 @@ final class LiveTVAetherPlayerViewController: UIViewController {
     /// Do not dismiss and re-present: the presenting SwiftUI host is out of the
     /// window while the player covers it, so a new player never appears.
     private func switchChannel(to newChannel: UnifiedChannel) {
+        closeChannelPreview()
         closeChannelSidebar()
         guard newChannel.id != channel.id else { return }
         cancelRetune()
@@ -1817,12 +1821,48 @@ final class LiveTVAetherPlayerViewController: UIViewController {
         startPlayback()
     }
 
-    // MARK: - Channel list (right swipe)
+    // MARK: - Channel previews
+
+    private func openChannelPreview() {
+        guard channelPreview == nil, channelSidebar == nil else { return }
+        let store = LiveTVDataStore.shared
+        guard !store.channels.isEmpty else { return }
+        hideRail()
+        hideTimeline()
+        let strip = LiveChannelPreviewStrip(channels: store.channels, currentID: channel.id)
+        strip.onSelect = { [weak self] selected in self?.switchChannel(to: selected) }
+        strip.onClose = { [weak self] in self?.closeChannelPreview() }
+        channelPreview = strip
+        view.addSubview(strip)
+        strip.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            strip.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor, constant: 28),
+            strip.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor, constant: -28),
+            strip.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -20),
+            strip.heightAnchor.constraint(equalToConstant: 374)
+        ])
+        view.layoutIfNeeded()
+        strip.positionInitially()
+        updateScrubberFocus()
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+    }
+
+    private func closeChannelPreview() {
+        guard let strip = channelPreview else { return }
+        channelPreview = nil
+        strip.removeFromSuperview()
+        updateScrubberFocus()
+        setNeedsFocusUpdate()
+        updateFocusIfNeeded()
+    }
+
+    // MARK: - Detailed channel list
 
     /// The Channels pill: clears the controls, then opens the list over the bare
     /// picture. The way in for remotes with no touch surface.
     private func openChannelsFromRail() {
-        guard channelSidebar == nil else { return }
+        guard channelSidebar == nil, channelPreview == nil else { return }
         activePanel?.dismissPanel()
         hideRail()
         openChannelSidebar()
@@ -2771,13 +2811,13 @@ extension LiveTVAetherPlayerViewController: PlayerRemoteInputHost {
     var descriptionUp: Bool { descriptionOverlay != nil }
     var controlsVisible: Bool { railVisible }
     var controlsFocusActive: Bool { controlsFocusMode }
-    var controlsOwnFocus: Bool { controlsFocusMode || activePanel != nil }
+    var controlsOwnFocus: Bool { controlsFocusMode || activePanel != nil || channelPreview != nil || channelSidebar != nil }
     var scrubberFocused: Bool { scrubberProxy.isFocused }
     var scrubberOwnsFocus: Bool { scrubberProxy.isFocused }
-    var panelOwnsPresses: Bool { activePanel?.window != nil }
+    var panelOwnsPresses: Bool { activePanel?.window != nil || channelPreview != nil || channelSidebar != nil }
 
     func showControlsTemporarily() {
-        guard channelSidebar == nil else { return }
+        guard channelSidebar == nil, channelPreview == nil else { return }
         flashTimeline()
     }
     func hideControls() { hideRail() }
@@ -2804,20 +2844,30 @@ extension LiveTVAetherPlayerViewController: PlayerRemoteInputHost {
 
     func contentVerticalBegan() { railWasUpAtVerticalPress = railVisible }
 
-    /// Physical arrows zap directly on live video. Swipes and focused controls
-    /// retain their existing behavior; paused and scrubbing sessions keep seek input.
+    /// Directional input on live video: horizontal zaps, up opens programme
+    /// details, down opens the now/next channel strip. Paused/scrubbed playback
+    /// and focused transport controls retain their original input.
+    var handlesContentDirectionalSwipes: Bool {
+        channelSidebar == nil && channelPreview == nil && activePanel == nil
+            && descriptionOverlay == nil && !controlsFocusMode && !scrub.isScrubbing && !isUserPaused
+    }
+
     func handleContentArrow(_ type: UIPress.PressType) -> Bool {
-        guard channelSidebar == nil, activePanel == nil, descriptionOverlay == nil,
-              !controlsFocusMode, !scrub.isScrubbing, !isUserPaused else { return false }
+        guard handlesContentDirectionalSwipes else { return false }
         switch type {
-        case .upArrow, .downArrow, .leftArrow, .rightArrow:
-            // While the playback controls are visible, horizontal arrows remain
-            // available to the transport. On bare live video all four can zap.
-            if railVisible && (type == .leftArrow || type == .rightArrow) { return false }
+        case .leftArrow, .rightArrow:
             let channels = LiveTVDataStore.shared.channels
             guard channels.count > 1, channels.contains(where: { $0.id == channel.id }) else { return false }
             hideRail()
-            zapChannel(by: (type == .upArrow || type == .rightArrow) ? 1 : -1, showControls: false)
+            zapChannel(by: type == .rightArrow ? 1 : -1, showControls: false)
+            return true
+        case .upArrow:
+            hideRail()
+            railWasUpAtVerticalPress = false
+            focusControls(on: .infoPane)
+            return true
+        case .downArrow:
+            openChannelPreview()
             return true
         default:
             return false
@@ -2844,11 +2894,8 @@ extension LiveTVAetherPlayerViewController: PlayerRemoteInputHost {
         updateFocusIfNeeded()
     }
 
-    /// A Right swipe on the bare picture opens the channel list.
-    var swipeOpensSideList: Bool {
-        channelSidebar == nil && !railVisible && activePanel == nil && descriptionOverlay == nil
-            && !scrub.isScrubbing && !LiveTVDataStore.shared.channels.isEmpty
-    }
+    /// The detailed list remains available via the Channels tool, not a directional swipe.
+    var swipeOpensSideList: Bool { false }
 
     func openSideList() { openChannelSidebar() }
 
@@ -2858,6 +2905,7 @@ extension LiveTVAetherPlayerViewController: PlayerRemoteInputHost {
     /// The list steps back one column per Menu, then closes. Only a system dismiss closes the
     /// description here; a Menu press closed it already.
     func closeHostLayer(for source: PlayerBackSource) -> Bool {
+        if channelPreview != nil { closeChannelPreview(); return true }
         if let channelSidebar {
             if !channelSidebar.handleMenu() { closeChannelSidebar() }
             return true
@@ -2891,7 +2939,7 @@ extension LiveTVAetherPlayerViewController: PlayerRemoteInputHost {
         return true
     }
 
-    var backClosesChrome: Bool { scrub.isScrubbing || railVisible || timelineVisible }
+    var backClosesChrome: Bool { channelPreview != nil || scrub.isScrubbing || railVisible || timelineVisible }
 }
 
 /// How many automatic retunes a channel may make, and how far apart. Each
@@ -2914,5 +2962,257 @@ struct LiveRetuneBudget {
         let start = starts.last.map { max(now, $0 + Self.spacing) } ?? now
         starts.append(start)
         return start - now
+    }
+}
+
+
+// MARK: - Live channel preview strip
+
+/// A horizontally scrollable, focus-driven list of guide artwork. No additional
+/// video sessions are opened while browsing; a tune starts only on selection.
+private final class LiveChannelPreviewStrip: UIView, UICollectionViewDataSource, UICollectionViewDelegate {
+    var onSelect: ((UnifiedChannel) -> Void)?
+    var onClose: (() -> Void)?
+    private let channels: [UnifiedChannel]
+    private let currentID: String
+    private var collection: UICollectionView!
+    private var preferredIndex: IndexPath
+    private let heading = UILabel()
+
+    init(channels: [UnifiedChannel], currentID: String) {
+        self.channels = channels
+        self.currentID = currentID
+        self.preferredIndex = IndexPath(item: channels.firstIndex { $0.id == currentID } ?? 0, section: 0)
+        super.init(frame: .zero)
+        backgroundColor = UIColor(red: 0.06, green: 0.09, blue: 0.13, alpha: 0.96)
+        layer.cornerRadius = 28
+        layer.cornerCurve = .continuous
+
+        heading.text = String(localized: "On Now")
+        heading.font = .systemFont(ofSize: 28, weight: .semibold)
+        heading.textColor = .white
+        let layout = UICollectionViewFlowLayout()
+        layout.scrollDirection = .horizontal
+        layout.itemSize = CGSize(width: 336, height: 276)
+        layout.minimumLineSpacing = 20
+        layout.sectionInset = UIEdgeInsets(top: 8, left: 28, bottom: 8, right: 28)
+        collection = UICollectionView(frame: .zero, collectionViewLayout: layout)
+        collection.backgroundColor = .clear
+        collection.clipsToBounds = true
+        collection.showsHorizontalScrollIndicator = false
+        collection.remembersLastFocusedIndexPath = true
+        collection.dataSource = self
+        collection.delegate = self
+        collection.register(LiveChannelPreviewCell.self, forCellWithReuseIdentifier: "preview")
+        [heading, collection!].forEach {
+            addSubview($0)
+            $0.translatesAutoresizingMaskIntoConstraints = false
+        }
+        NSLayoutConstraint.activate([
+            heading.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 28),
+            heading.topAnchor.constraint(equalTo: topAnchor, constant: 18),
+            collection.leadingAnchor.constraint(equalTo: leadingAnchor),
+            collection.trailingAnchor.constraint(equalTo: trailingAnchor),
+            collection.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 12),
+            collection.bottomAnchor.constraint(equalTo: bottomAnchor, constant: -14)
+        ])
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override var preferredFocusEnvironments: [UIFocusEnvironment] { [collection] }
+
+    func positionInitially() {
+        guard !channels.isEmpty else { return }
+        collection.layoutIfNeeded()
+        collection.scrollToItem(at: preferredIndex, at: .centeredHorizontally, animated: false)
+        collection.layoutIfNeeded()
+    }
+
+    func collectionView(_ collectionView: UICollectionView, numberOfItemsInSection section: Int) -> Int {
+        channels.count
+    }
+
+    func collectionView(_ collectionView: UICollectionView, cellForItemAt indexPath: IndexPath) -> UICollectionViewCell {
+        let cell = collectionView.dequeueReusableCell(withReuseIdentifier: "preview", for: indexPath) as! LiveChannelPreviewCell
+        configure(cell, at: indexPath)
+        return cell
+    }
+
+    private func configure(_ cell: LiveChannelPreviewCell, at indexPath: IndexPath) {
+        let channel = channels[indexPath.item]
+        let store = LiveTVDataStore.shared
+        cell.configure(channel: channel, program: store.getCurrentProgram(for: channel),
+                       next: store.getNextProgram(for: channel), playing: channel.id == currentID)
+    }
+
+    func refreshPrograms() {
+        for cell in collection.visibleCells {
+            if let cell = cell as? LiveChannelPreviewCell, let index = collection.indexPath(for: cell) {
+                configure(cell, at: index)
+            }
+        }
+    }
+
+    func indexPathForPreferredFocusedView(in collectionView: UICollectionView) -> IndexPath? { preferredIndex }
+
+    func collectionView(_ collectionView: UICollectionView, didUpdateFocusIn context: UICollectionViewFocusUpdateContext,
+                        with coordinator: UIFocusAnimationCoordinator) {
+        if let next = context.nextFocusedIndexPath { preferredIndex = next }
+    }
+
+    func collectionView(_ collectionView: UICollectionView, didSelectItemAt indexPath: IndexPath) {
+        guard channels.indices.contains(indexPath.item) else { return }
+        onSelect?(channels[indexPath.item])
+    }
+
+    override func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+        if presses.contains(where: { $0.type == .upArrow }) { onClose?(); return }
+        super.pressesBegan(presses, with: event)
+    }
+}
+
+private final class LiveChannelPreviewCell: UICollectionViewCell {
+    private let image = UIImageView()
+    private let station = UILabel()
+    private let title = UILabel()
+    private let nextTitle = UILabel()
+    private let times = UILabel()
+    private let progress = UIView()
+    private let progressFill = UIView()
+    private var progressWidth: NSLayoutConstraint?
+    private var artworkURL: URL?
+    private var artworkTask: Task<Void, Never>?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        contentView.backgroundColor = UIColor.white.withAlphaComponent(0.08)
+        contentView.layer.cornerRadius = 16
+        contentView.layer.cornerCurve = .continuous
+        contentView.layer.borderWidth = 2
+        contentView.clipsToBounds = true
+
+        image.contentMode = .scaleAspectFit
+        image.clipsToBounds = true
+        image.tintColor = .white
+        image.backgroundColor = UIColor.white.withAlphaComponent(0.05)
+        for label in [station, title, times, nextTitle] {
+            label.textColor = .white
+            label.numberOfLines = 1
+            label.lineBreakMode = .byTruncatingTail
+        }
+        station.font = .systemFont(ofSize: 18, weight: .medium)
+        station.textColor = UIColor(red: 0.45, green: 0.9, blue: 0.84, alpha: 1)
+        title.font = .systemFont(ofSize: 24, weight: .semibold)
+        times.font = .systemFont(ofSize: 16, weight: .medium)
+        times.textColor = UIColor.white.withAlphaComponent(0.65)
+        nextTitle.font = .systemFont(ofSize: 18)
+        nextTitle.textColor = UIColor.white.withAlphaComponent(0.75)
+        progress.backgroundColor = UIColor.white.withAlphaComponent(0.18)
+        progress.layer.cornerRadius = 2
+        progress.clipsToBounds = true
+        progressFill.backgroundColor = station.textColor
+        progress.addSubview(progressFill)
+        progressFill.translatesAutoresizingMaskIntoConstraints = false
+        progressWidth = progressFill.widthAnchor.constraint(equalTo: progress.widthAnchor, multiplier: 0.001)
+        let progressHeight = progress.heightAnchor.constraint(equalToConstant: 4)
+        progressHeight.priority = .defaultHigh
+        NSLayoutConstraint.activate([
+            progressHeight,
+            progressFill.leadingAnchor.constraint(equalTo: progress.leadingAnchor),
+            progressFill.topAnchor.constraint(equalTo: progress.topAnchor),
+            progressFill.bottomAnchor.constraint(equalTo: progress.bottomAnchor),
+            progressWidth!
+        ])
+        let stack = UIStackView(arrangedSubviews: [station, title, times, progress, nextTitle])
+        stack.axis = .vertical
+        stack.spacing = 5
+        [image, stack].forEach {
+            contentView.addSubview($0)
+            $0.translatesAutoresizingMaskIntoConstraints = false
+        }
+        NSLayoutConstraint.activate([
+            image.topAnchor.constraint(equalTo: contentView.topAnchor),
+            image.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+            image.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+            image.heightAnchor.constraint(equalToConstant: 132),
+            stack.topAnchor.constraint(equalTo: image.bottomAnchor, constant: 9),
+            stack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor, constant: 14),
+            stack.trailingAnchor.constraint(equalTo: contentView.trailingAnchor, constant: -14),
+            stack.bottomAnchor.constraint(lessThanOrEqualTo: contentView.bottomAnchor, constant: -8)
+        ])
+        applyFocus(false)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        artworkTask?.cancel()
+        artworkTask = nil
+        artworkURL = nil
+        image.image = nil
+    }
+
+    func configure(channel: UnifiedChannel, program: UnifiedProgram?, next: UnifiedProgram?, playing: Bool) {
+        station.text = [channel.channelNumber.map(String.init), channel.name, playing ? String(localized: "LIVE") : nil]
+            .compactMap { $0 }.joined(separator: " · ")
+        title.text = program?.displayTitle ?? String(localized: "No guide data")
+        if let next {
+            let time = next.startTime.formatted(Date.FormatStyle.dateTime.hour().minute())
+            nextTitle.text = String(localized: "Next: \(next.displayTitle) at \(time)")
+        } else {
+            nextTitle.text = nil
+        }
+        if let program, program.endTime > program.startTime {
+            progress.isHidden = false
+            let duration = program.endTime.timeIntervalSince(program.startTime)
+            let fraction = min(max(Date().timeIntervalSince(program.startTime) / duration, 0), 1)
+            let start = program.startTime.formatted(Date.FormatStyle.dateTime.hour().minute())
+            let end = program.endTime.formatted(Date.FormatStyle.dateTime.hour().minute())
+            times.text = "\(start) – \(end)"
+            progressWidth?.isActive = false
+            progressWidth = progressFill.widthAnchor.constraint(equalTo: progress.widthAnchor, multiplier: CGFloat(max(fraction, 0.001)))
+            progressWidth?.isActive = true
+        } else {
+            times.text = nil
+            progress.isHidden = true
+        }
+        accessibilityLabel = [station.text, title.text, times.text, nextTitle.text].compactMap { $0 }.joined(separator: ", ")
+        loadArtwork(program?.posterURL ?? channel.logoURL, fallback: channel.logoURL)
+        applyFocus(isFocused)
+    }
+
+    private func loadArtwork(_ url: URL?, fallback: URL?) {
+        if artworkURL == url, image.image != nil { return }
+        if artworkURL == url, artworkTask != nil { return }
+        artworkTask?.cancel()
+        artworkURL = url
+        image.image = UIImage(systemName: "tv")
+        image.contentMode = .scaleAspectFit
+        guard let url else { return }
+        artworkTask = Task { [weak self] in
+            var artwork = await ImageCacheManager.shared.image(for: url)
+            if artwork == nil, let fallback, fallback != url, !Task.isCancelled {
+                artwork = await ImageCacheManager.shared.image(for: fallback)
+            }
+            guard let self, !Task.isCancelled, self.artworkURL == url else { return }
+            if let artwork { self.image.image = artwork }
+            self.artworkTask = nil
+        }
+    }
+
+    private func applyFocus(_ focused: Bool) {
+        contentView.backgroundColor = UIColor.white.withAlphaComponent(focused ? 0.18 : 0.08)
+        contentView.layer.borderColor = UIColor.white.withAlphaComponent(focused ? 0.85 : 0.10).cgColor
+        transform = focused ? CGAffineTransform(scaleX: 1.035, y: 1.035) : .identity
+    }
+
+    override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+        super.didUpdateFocus(in: context, with: coordinator)
+        let focused = context.nextFocusedView === self
+        coordinator.addCoordinatedAnimations { self.applyFocus(focused) }
     }
 }
