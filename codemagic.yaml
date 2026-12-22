@@ -521,11 +521,11 @@ workflows:
     environment:
       xcode: 27.2
     scripts:
-      - name: Prepare personal build (FEL)
+      - name: Prepare personal build (FEL and height audio)
         script: |
           set -e
           xcodebuild -version
-          python3 Scripts/enthusiast-build.py --fel
+          python3 Scripts/enthusiast-build.py --fel --height-audio
           cp RivuletCore/Config/Secrets.swift.template RivuletCore/Config/Secrets.swift
 
       - name: Build unsigned Apple TV app
