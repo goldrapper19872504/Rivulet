@@ -49,23 +49,26 @@ struct LiveTVContainerView: View {
         VStack(spacing: 0) {
             HStack(spacing: 24) {
                 Button {
+                    showRecordings = false
                     liveTVLayoutRaw = LiveTVLayout.browse.rawValue
                 } label: {
                     Label(String(localized: "Live TV"), systemImage: "play.rectangle")
                 }
-                .tint(layout == .browse ? .accentColor : .secondary)
+                .tint(!showRecordings && layout == .browse ? .accentColor : .secondary)
                 Button {
+                    showRecordings = false
                     liveTVLayoutRaw = LiveTVLayout.guide.rawValue
                 } label: {
                     Label(String(localized: "Guide"), systemImage: "calendar")
                 }
-                .tint(layout == .guide ? .accentColor : .secondary)
+                .tint(!showRecordings && layout == .guide ? .accentColor : .secondary)
                 if dataStore.hasRecordingSources || dataStore.sources.contains(where: { $0.sourceType == .tvheadend }) {
                     Button {
                         showRecordings = true
                     } label: {
                         Label(String(localized: "Recordings"), systemImage: "record.circle")
                     }
+                    .tint(showRecordings ? .accentColor : .secondary)
                 }
                 Spacer(minLength: 0)
             }
@@ -73,21 +76,20 @@ struct LiveTVContainerView: View {
             .padding(.vertical, 12)
             .buttonStyle(.bordered)
             Group {
-                switch layout {
-                case .guide:
-                    GuideLayoutView(sourceIdFilter: sourceIdFilter)
-                case .browse:
-                    LiveBrowseBridge(sourceIdFilter: sourceIdFilter)
-                        .id(sourceIdFilter ?? "all")
+                if showRecordings {
+                    LiveRecordingsBridge()
+                } else {
+                    switch layout {
+                    case .guide:
+                        GuideLayoutView(sourceIdFilter: sourceIdFilter)
+                    case .browse:
+                        LiveBrowseBridge(sourceIdFilter: sourceIdFilter)
+                            .id(sourceIdFilter ?? "all")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .clipped()
-        }
-        .fullScreenCover(isPresented: $showRecordings) {
-            LiveRecordingsBridge()
-                .ignoresSafeArea()
-                .onExitCommand { showRecordings = false }
         }
         .task {
             // Elevate EPG loading priority when user visits Live TV
