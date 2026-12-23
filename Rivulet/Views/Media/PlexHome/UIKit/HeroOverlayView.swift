@@ -702,6 +702,7 @@ final class MediaItemHeroOverlayView: UIView {
             onReady?()
             return
         }
+        buttonRow.playButton.cinemaStyle = MediaProviderRegistry.shared.kind(of: item.ref.providerID) == .emby
         slideView.configure(item: item, badge: badge?(item), onReady: onReady)
     }
 

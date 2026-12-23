@@ -16,29 +16,29 @@ import UIKit
 private enum Metrics {
     /// Values are the Apple TV app's own sidebar where one was read; the panel
     /// frame, pill origin and morph timing are still the system sidebar's.
-    static let panelWidth: CGFloat = 340
+    static let panelWidth: CGFloat = 388
     static let panelInset: CGFloat = 35
     /// The Apple TV app's panel radius, not the system tab sidebar's 52.
-    static let panelCornerRadius: CGFloat = 40
+    static let panelCornerRadius: CGFloat = 30
     /// The TV app's section insets: rows sit 10pt inside the glass.
-    static let contentLeading: CGFloat = 10
-    static let contentTrailing: CGFloat = 10
+    static let contentLeading: CGFloat = 18
+    static let contentTrailing: CGFloat = 18
     /// 55 (list top inset, window) - 36 (panel inset).
-    static let contentTop: CGFloat = 19
+    static let contentTop: CGFloat = 96
     static let contentBottom: CGFloat = 15
-    static let rowPitch: CGFloat = 78
+    static let rowPitch: CGFloat = 70
     /// The TV app's focus platter: 72pt tall, 3pt inside the 78pt row.
-    static let capsuleHeight: CGFloat = 72
+    static let capsuleHeight: CGFloat = 64
     /// The TV app's row columns: icon centred in a 72pt leading column, title
     /// 2pt after it, 16pt trailing margin.
-    static let iconCenterX: CGFloat = 36
-    static let titleLeading: CGFloat = 74
+    static let iconCenterX: CGFloat = 37
+    static let titleLeading: CGFloat = 76
     static let titleTrailing: CGFloat = 16
-    static var capsuleRadius: CGFloat { capsuleHeight / 2 }
+    static var capsuleRadius: CGFloat { 16 }
     static var capsuleVerticalInset: CGFloat { (rowPitch - capsuleHeight) / 2 }
-    static let sectionGap: CGFloat = 70
+    static let sectionGap: CGFloat = 48
     /// A break with no header and no Settings below it: the arranged rows after Home.
-    static let quietSectionGap: CGFloat = 30
+    static let quietSectionGap: CGFloat = 16
     static let pillOrigin = CGPoint(x: 50, y: 50)
     static let pillHeight: CGFloat = 60
     /// The TV app's 50pt icon disc, centred in the 60pt pill.
@@ -50,7 +50,7 @@ private enum Metrics {
     static let avatarSize: CGFloat = 50
     static let avatarFocusGrowth: CGFloat = 4
     /// The profile header band: the first tab sits this far below the list top.
-    static let profileBandHeight: CGFloat = 106.5
+    static let profileBandHeight: CGFloat = 76
     /// While music plays the profile slot is the avatar's column plus the Now
     /// Playing pill, which is as tall as the avatar and centred on it.
     static var avatarColumnWidth: CGFloat { iconCenterX * 2 }
@@ -88,7 +88,9 @@ private enum Metrics {
     static let focusedNameShift: CGFloat = 8.5
     /// Darkens the glass toward the system sidebar's tone; the sole knob for
     /// the material tuning pass, to be converged against sampled pixels.
-    static let glassTint = UIColor.black.withAlphaComponent(0.12)
+    static let glassTint = UIColor.black.withAlphaComponent(0.42)
+    static let accent = UIColor(red: 0.39, green: 0.89, blue: 0.78, alpha: 1)
+    static let darkInk = UIColor(red: 0.04, green: 0.12, blue: 0.14, alpha: 1)
 }
 
 /// How far down a page's own content has to start to clear the collapsed pill.
@@ -107,9 +109,9 @@ enum ShellPillMetrics {
 /// Resting 0.7 is the TV app's value; its focused 0.9 / 0.7 pair rides a
 /// PlusL / PlusD layer this sidebar does not have.
 private func sidebarRowColors(focused: Bool, selected: Bool) -> (background: UIColor, content: UIColor) {
-    if focused { return (UIColor.white.withAlphaComponent(0.91), .black) }
-    if selected { return (UIColor.white.withAlphaComponent(0.1), .white) }
-    return (.clear, UIColor.white.withAlphaComponent(0.7))
+    if focused { return (Metrics.accent, Metrics.darkInk) }
+    if selected { return (Metrics.accent.withAlphaComponent(0.14), .white) }
+    return (.clear, UIColor.white.withAlphaComponent(0.76))
 }
 
 /// The text style's font at the emphasized (bold) weight, as the TV app asks
@@ -197,6 +199,8 @@ final class ShellSidebarRowCell: UICollectionViewCell {
     static let reuseIdentifier = "ShellSidebarRowCell"
 
     private let backgroundPill = UIView()
+    private let iconTile = UIView()
+    private let selectionMark = UIView()
     private let iconView = UIImageView()
     private let titleLabel = UILabel()
     /// The library's server, a small line above the title while libraries
@@ -211,9 +215,23 @@ final class ShellSidebarRowCell: UICollectionViewCell {
         backgroundPill.translatesAutoresizingMaskIntoConstraints = false
         contentView.addSubview(backgroundPill)
 
-        iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 21, weight: .regular)
+        iconTile.layer.cornerRadius = 12
+        iconTile.layer.cornerCurve = .continuous
+        iconTile.isUserInteractionEnabled = false
+        selectionMark.layer.cornerRadius = 2
+        selectionMark.backgroundColor = Metrics.accent
+        selectionMark.isUserInteractionEnabled = false
+        iconTile.translatesAutoresizingMaskIntoConstraints = false
+        selectionMark.translatesAutoresizingMaskIntoConstraints = false
+        contentView.addSubview(iconTile)
+        contentView.addSubview(selectionMark)
+
+        iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 28, weight: .medium)
+        iconView.contentMode = .scaleAspectFit
         iconView.setContentHuggingPriority(.required, for: .horizontal)
-        titleLabel.font = .preferredFont(forTextStyle: .caption1)
+        titleLabel.font = .systemFont(ofSize: 28, weight: .medium)
+        titleLabel.adjustsFontSizeToFitWidth = true
+        titleLabel.minimumScaleFactor = 0.8
         serverLabel.font = .systemFont(ofSize: 17, weight: .semibold)
         serverLabel.isHidden = true
         textStack.axis = .vertical
@@ -232,9 +250,18 @@ final class ShellSidebarRowCell: UICollectionViewCell {
                                                 constant: Metrics.capsuleVerticalInset),
             backgroundPill.bottomAnchor.constraint(equalTo: contentView.bottomAnchor,
                                                    constant: -Metrics.capsuleVerticalInset),
-            iconView.centerXAnchor.constraint(equalTo: contentView.leadingAnchor,
-                                              constant: Metrics.iconCenterX),
-            iconView.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            iconTile.centerXAnchor.constraint(equalTo: contentView.leadingAnchor, constant: Metrics.iconCenterX),
+            iconTile.centerYAnchor.constraint(equalTo: contentView.centerYAnchor),
+            iconTile.widthAnchor.constraint(equalToConstant: 46),
+            iconTile.heightAnchor.constraint(equalToConstant: 46),
+            iconView.centerXAnchor.constraint(equalTo: iconTile.centerXAnchor),
+            iconView.centerYAnchor.constraint(equalTo: iconTile.centerYAnchor),
+            iconView.widthAnchor.constraint(equalToConstant: 30),
+            iconView.heightAnchor.constraint(equalToConstant: 30),
+            selectionMark.leadingAnchor.constraint(equalTo: backgroundPill.leadingAnchor, constant: 2),
+            selectionMark.centerYAnchor.constraint(equalTo: backgroundPill.centerYAnchor),
+            selectionMark.widthAnchor.constraint(equalToConstant: 4),
+            selectionMark.heightAnchor.constraint(equalToConstant: 28),
             textStack.leadingAnchor.constraint(equalTo: contentView.leadingAnchor,
                                                constant: Metrics.titleLeading),
             textStack.trailingAnchor.constraint(lessThanOrEqualTo: contentView.trailingAnchor,
@@ -249,7 +276,7 @@ final class ShellSidebarRowCell: UICollectionViewCell {
     func configure(item: ShellSidebarItem, isSelectedTab: Bool) {
         self.isSelectedTab = isSelectedTab
         // Home's glyph fills a 40 pt box, its size in the TV app's rows.
-        iconView.image = SidebarHomeGlyph.icon(item.icon, side: 40)
+        iconView.image = UIImage(systemName: item.icon == SidebarHomeGlyph.name ? "house.fill" : item.icon)?.withRenderingMode(.alwaysTemplate)
         titleLabel.text = item.title
         serverLabel.text = item.badge
         serverLabel.isHidden = item.badge == nil
@@ -272,9 +299,15 @@ final class ShellSidebarRowCell: UICollectionViewCell {
     private func applyAppearance(focused: Bool) {
         let colors = sidebarRowColors(focused: focused, selected: isSelectedTab)
         backgroundPill.backgroundColor = colors.background
-        iconView.tintColor = colors.content
+        backgroundPill.layer.borderWidth = isSelectedTab && !focused ? 1 : 0
+        backgroundPill.layer.borderColor = Metrics.accent.withAlphaComponent(0.35).cgColor
+        iconTile.backgroundColor = focused ? Metrics.darkInk.withAlphaComponent(0.12)
+            : (isSelectedTab ? Metrics.accent.withAlphaComponent(0.17) : UIColor.white.withAlphaComponent(0.07))
+        selectionMark.isHidden = !isSelectedTab || focused
+        iconView.tintColor = focused ? Metrics.darkInk : (isSelectedTab ? Metrics.accent : colors.content)
         titleLabel.textColor = colors.content
-        serverLabel.textColor = colors.content.withAlphaComponent(0.6)
+        titleLabel.font = .systemFont(ofSize: 28, weight: focused || isSelectedTab ? .semibold : .medium)
+        serverLabel.textColor = colors.content.withAlphaComponent(0.68)
     }
 }
 
@@ -462,7 +495,7 @@ final class ShellSidebarProfileCell: UICollectionViewCell {
     override init(frame: CGRect) {
         super.init(frame: frame)
         iconView.preferredSymbolConfiguration = UIImage.SymbolConfiguration(pointSize: 44, weight: .regular)
-        nameLabel.font = .preferredFont(forTextStyle: .caption1)
+        nameLabel.font = .systemFont(ofSize: 27, weight: .semibold)
         captionLabel.font = .systemFont(ofSize: 21, weight: .regular)
         captionLabel.text = String(localized: "Switch Profile")
         captionLabel.textColor = UIColor.white.withAlphaComponent(0.3)
@@ -557,7 +590,7 @@ final class ShellSidebarProfileCell: UICollectionViewCell {
 
     private func applyAppearance(focused: Bool) {
         iconView.tintColor = .white
-        nameLabel.textColor = focused ? .white : UIColor.white.withAlphaComponent(0.5)
+        nameLabel.textColor = focused ? Metrics.accent : UIColor.white.withAlphaComponent(0.85)
         let captioned = focused && canSwitch && !compact
         captionLabel.alpha = captioned ? 1 : 0
         nameLabel.isHidden = compact
@@ -583,14 +616,14 @@ final class ShellSidebarHeaderView: UICollectionReusableView {
 
     override init(frame: CGRect) {
         super.init(frame: frame)
-        label.font = emphasizedFont(.caption2)
-        label.textColor = .tertiaryLabel.resolvedColor(with: UITraitCollection(userInterfaceStyle: .dark))
+        label.font = .systemFont(ofSize: 19, weight: .semibold)
+        label.textColor = Metrics.accent.withAlphaComponent(0.8)
         label.translatesAutoresizingMaskIntoConstraints = false
         addSubview(label)
         NSLayoutConstraint.activate([
             label.leadingAnchor.constraint(equalTo: leadingAnchor, constant: 15),
             label.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -16),
-            label.topAnchor.constraint(equalTo: topAnchor, constant: 28),
+            label.topAnchor.constraint(equalTo: topAnchor, constant: 14),
         ])
     }
 
@@ -612,6 +645,9 @@ final class ShellSidebarViewController: UIViewController {
     /// the list fades out and clips inside the shrinking card while the pill
     /// content fades in.
     private let cardView = UIView()
+    private let panelGradient = CAGradientLayer()
+    private let menuShade = UIView()
+    private let brandHeader = UIView()
     private let glassView: UIVisualEffectView = {
         let effect = UIGlassEffect(style: .regular)
         effect.tintColor = Metrics.glassTint
@@ -821,6 +857,7 @@ final class ShellSidebarViewController: UIViewController {
         super.viewDidLayoutSubviews()
         guard transitionAnimator == nil else { return }
         cardView.frame = state == .expanded ? panelFrame : pillFrame
+        panelGradient.frame = cardView.bounds
         layoutListInCard()
     }
 
@@ -904,6 +941,9 @@ final class ShellSidebarViewController: UIViewController {
             applyArtworkState(expanded)
             cardView.frame = targetFrame
             cardView.layer.cornerRadius = targetRadius
+            panelGradient.frame = cardView.bounds
+            brandHeader.alpha = expanded ? 1 : 0
+            menuShade.alpha = expanded ? 1 : 0
             layoutListInCard()
             pillStack.transform = pillTransform
             collectionView.alpha = expanded ? 1 : 0
@@ -922,6 +962,9 @@ final class ShellSidebarViewController: UIViewController {
                                               dampingRatio: Metrics.morphDamping) {
             self.cardView.frame = targetFrame
             self.cardView.layer.cornerRadius = targetRadius
+            self.panelGradient.frame = self.cardView.bounds
+            self.brandHeader.alpha = expanded ? 1 : 0
+            self.menuShade.alpha = expanded ? 1 : 0
             self.layoutListInCard()
             self.pillStack.transform = pillTransform
             self.cardView.alpha = expanded || !self.pillHidden ? 1 : 0
@@ -959,13 +1002,30 @@ final class ShellSidebarViewController: UIViewController {
     // MARK: Views
 
     private func buildViews() {
+        menuShade.frame = view.bounds
+        menuShade.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        menuShade.backgroundColor = UIColor.black.withAlphaComponent(0.48)
+        menuShade.isUserInteractionEnabled = false
+        view.addSubview(menuShade)
+
         cardView.layer.cornerCurve = .continuous
         cardView.layer.masksToBounds = true
+        cardView.layer.borderWidth = 1
+        cardView.layer.borderColor = Metrics.accent.withAlphaComponent(0.22).cgColor
         view.addSubview(cardView)
 
         glassView.frame = cardView.bounds
         glassView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
         cardView.addSubview(glassView)
+
+        panelGradient.colors = [
+            UIColor(red: 0.055, green: 0.13, blue: 0.17, alpha: 0.98).cgColor,
+            UIColor(red: 0.025, green: 0.055, blue: 0.09, alpha: 0.98).cgColor
+        ]
+        panelGradient.startPoint = CGPoint(x: 0, y: 0)
+        panelGradient.endPoint = CGPoint(x: 1, y: 1)
+        cardView.layer.addSublayer(panelGradient)
+        buildBrandHeader()
 
         collectionView = SidebarCollectionView(frame: .zero, collectionViewLayout: makeLayout())
         collectionView.backgroundColor = .clear
@@ -996,11 +1056,11 @@ final class ShellSidebarViewController: UIViewController {
         pillChevron.translatesAutoresizingMaskIntoConstraints = false
         view.insertSubview(pillChevron, belowSubview: cardView)
 
-        pillIcon.tintColor = .white
+        pillIcon.tintColor = Metrics.accent
         pillIcon.preferredSymbolConfiguration = UIImage.SymbolConfiguration(textStyle: .caption1)
         pillIcon.translatesAutoresizingMaskIntoConstraints = false
         // Disc tone is a photo estimate; the TV app's colour was not read.
-        pillIconDisc.backgroundColor = UIColor.white.withAlphaComponent(0.16)
+        pillIconDisc.backgroundColor = Metrics.accent.withAlphaComponent(0.14)
         pillIconDisc.layer.cornerRadius = Metrics.pillDiscSize / 2
         pillIconDisc.addSubview(pillIcon)
         pillIconDisc.addSubview(pillAvatar)
@@ -1033,6 +1093,28 @@ final class ShellSidebarViewController: UIViewController {
             pillChevron.centerYAnchor.constraint(equalTo: view.topAnchor,
                                                  constant: Metrics.pillOrigin.y + Metrics.pillHeight / 2),
         ])
+    }
+
+    private func buildBrandHeader() {
+        brandHeader.frame = CGRect(x: 27, y: 16, width: Metrics.panelWidth - 54, height: 65)
+        brandHeader.isUserInteractionEnabled = false
+        let mark = UIImageView(image: UIImage(systemName: "play.rectangle.fill",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 32, weight: .semibold)))
+        mark.tintColor = Metrics.accent
+        mark.contentMode = .scaleAspectFit
+        mark.frame = CGRect(x: 0, y: 7, width: 43, height: 43)
+        brandHeader.addSubview(mark)
+
+        let title = UILabel(frame: CGRect(x: 55, y: 0, width: brandHeader.bounds.width - 55, height: 56))
+        title.text = "Rivulet"
+        title.font = .systemFont(ofSize: 39, weight: .bold)
+        title.textColor = .white
+        brandHeader.addSubview(title)
+
+        let divider = UIView(frame: CGRect(x: 0, y: 64, width: brandHeader.bounds.width, height: 1))
+        divider.backgroundColor = UIColor.white.withAlphaComponent(0.12)
+        brandHeader.addSubview(divider)
+        cardView.addSubview(brandHeader)
     }
 
     /// The list keeps its full panel-state size and lets the shrinking card

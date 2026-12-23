@@ -568,6 +568,7 @@ final class PlexHomeViewController: UIViewController {
     /// (see updateAmbientIfNeeded()).
     private var ambientView: AmbientBackdropView!
     private var backgroundBlurView: UIVisualEffectView!
+    private let cinemaWash = UIView()
     private var backdropView: HeroBackdropView!
     private var collectionView: UICollectionView!
     private lazy var nativeScroll = NativeFocusScrollCoordinator(scrollView: collectionView)
@@ -2407,6 +2408,20 @@ final class PlexHomeViewController: UIViewController {
             backgroundBlurView.trailingAnchor.constraint(equalTo: view.trailingAnchor)
         ])
 
+        // A deeper navy stage behind the artwork rows for the Emby cinema layout.
+        // Leave the native ambient backdrop intact for other providers.
+        cinemaWash.translatesAutoresizingMaskIntoConstraints = false
+        cinemaWash.backgroundColor = UIColor(red: 0.025, green: 0.045, blue: 0.075, alpha: 0.82)
+        cinemaWash.isUserInteractionEnabled = false
+        cinemaWash.isHidden = true
+        view.addSubview(cinemaWash)
+        NSLayoutConstraint.activate([
+            cinemaWash.topAnchor.constraint(equalTo: view.topAnchor),
+            cinemaWash.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+            cinemaWash.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            cinemaWash.trailingAnchor.constraint(equalTo: view.trailingAnchor)
+        ])
+
         view.addSubview(backdropView)
         NSLayoutConstraint.activate([
             backdropView.topAnchor.constraint(equalTo: view.topAnchor),
@@ -4000,6 +4015,7 @@ final class PlexHomeViewController: UIViewController {
         sectionsSnapshot = sections
         let artworkRows = Set(sections.filter { Self.usesEmbyArtworkShelf($0) }.map(\.id))
         let embyLayoutChanged = previousHeroHeight != heroHeight || previousArtworkRows != artworkRows
+        cinemaWash.isHidden = artworkRows.isEmpty && !usesCompactEmbyHero
 
         let applyStart = ProcessInfo.processInfo.systemUptime
         defer {
@@ -4216,7 +4232,7 @@ final class PlexHomeViewController: UIViewController {
     /// Rows of posters and Continue Watching carry a title line under each tile; music, people
     /// and the episode cards in search (titled already) do not.
     private static func shelfCaptionHeight(_ section: HomeSectionData) -> CGFloat {
-        guard !section.isMusic else { return 0 }
+        guard !section.isMusic, !usesEmbyArtworkShelf(section) else { return 0 }
         switch section.kind {
         case .continueWatching, .recentlyAdded, .recommendations, .discoverList, .watchlist:
             return MediaRowMetrics.posterCaptionSpace
@@ -4308,9 +4324,7 @@ final class PlexHomeViewController: UIViewController {
             let cell = innerCV.dequeueReusableCell(withReuseIdentifier: ContinueWatchingCell.reuseID, for: indexPath) as! ContinueWatchingCell
             let item = section.items[indexPath.item]
             cell.configure(item: item, browseArtwork: true)
-            cell.setCaption(for: Self.shelfCaptionHeight(section) > 0 ? item : nil)
-            let ahead = (indexPath.item + 1)..<min(indexPath.item + 5, section.items.count)
-            ContinueWatchingCell.prewarm(section.items[ahead], scale: innerCV.traitCollection.displayScale)
+            cell.setCaption(for: nil)
             return cell
         case .recentlyAdded, .recommendations, .discoverList, .searchGrid:
             let cell = innerCV.dequeueReusableCell(withReuseIdentifier: PosterCell.reuseID, for: indexPath) as! PosterCell

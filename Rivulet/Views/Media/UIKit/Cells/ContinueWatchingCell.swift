@@ -30,6 +30,12 @@ final class ContinueWatchingCell: UICollectionViewCell {
     private let placeholderIcon = UIImageView()
     private let titleLogoView = ContinueWatchingTitleLogoView()
     private let infoBar = MediaProgressInfoBar()
+    private let browseGradient = CAGradientLayer()
+    private let browseTitle = UILabel()
+    private let browseMetadata = UILabel()
+    private let browseStack = UIStackView()
+    private var browseMode = false
+    private static let browseAccent = UIColor(red: 0.39, green: 0.89, blue: 0.78, alpha: 1)
     private var caption: PosterCaption!
 
     private var artworkLoadTask: Task<Void, Never>?
@@ -92,6 +98,11 @@ final class ContinueWatchingCell: UICollectionViewCell {
         artworkImageView.contentMode = .scaleAspectFill
         artworkImageView.clipsToBounds = true
         card.contentView.addSubview(artworkImageView)
+        browseGradient.colors = [UIColor.clear.cgColor, UIColor.black.withAlphaComponent(0.18).cgColor,
+                                 UIColor.black.withAlphaComponent(0.93).cgColor]
+        browseGradient.locations = [0, 0.40, 1]
+        browseGradient.isHidden = true
+        card.contentView.layer.addSublayer(browseGradient)
 
         // Title logo (Plex clearLogo, falling back to the title).
         titleLogoView.translatesAutoresizingMaskIntoConstraints = false
@@ -102,7 +113,26 @@ final class ContinueWatchingCell: UICollectionViewCell {
         card.contentView.addSubview(infoBar)
         card.contentView.layer.borderColor = Self.restingRim
 
+        browseTitle.font = .systemFont(ofSize: 28, weight: .semibold)
+        browseTitle.textColor = .white
+        browseTitle.numberOfLines = 2
+        browseTitle.lineBreakMode = .byTruncatingTail
+        browseMetadata.font = .systemFont(ofSize: 18, weight: .medium)
+        browseMetadata.textColor = UIColor.white.withAlphaComponent(0.76)
+        browseMetadata.numberOfLines = 1
+        browseStack.axis = .vertical
+        browseStack.spacing = 4
+        browseStack.isUserInteractionEnabled = false
+        browseStack.translatesAutoresizingMaskIntoConstraints = false
+        browseStack.addArrangedSubview(browseTitle)
+        browseStack.addArrangedSubview(browseMetadata)
+        browseStack.isHidden = true
+        card.contentView.addSubview(browseStack)
+
         NSLayoutConstraint.activate([
+            browseStack.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor, constant: 18),
+            browseStack.trailingAnchor.constraint(equalTo: card.contentView.trailingAnchor, constant: -18),
+            browseStack.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor, constant: -16),
             placeholderView.topAnchor.constraint(equalTo: card.contentView.topAnchor),
             placeholderView.bottomAnchor.constraint(equalTo: card.contentView.bottomAnchor),
             placeholderView.leadingAnchor.constraint(equalTo: card.contentView.leadingAnchor),
@@ -142,8 +172,8 @@ final class ContinueWatchingCell: UICollectionViewCell {
     /// The title line for `item`, or none when nil; call after `configure`. An episode's line is its
     /// own title, under the show's logo. A movie's title replaces its logo: one line per card.
     func setCaption(for item: MediaItem?) {
-        caption.set(item?.title)
-        titleLogoView.isHidden = item != nil && item?.kind != .episode
+        caption.set(browseMode ? nil : item?.title)
+        titleLogoView.isHidden = browseMode || (item != nil && item?.kind != .episode)
     }
 
     /// The status row's glyph, label and bar fill follow focus, on the focus clock.
@@ -158,10 +188,31 @@ final class ContinueWatchingCell: UICollectionViewCell {
             self.caption.setFocused(nowFocused)
         }, completion: nil)
         // Apple's floating view clears its rim while focused.
-        card.contentView.layer.borderColor = nowFocused ? UIColor.clear.cgColor : Self.restingRim
+        applyArtworkRim(focused: nowFocused)
     }
 
     private static let restingRim = UIColor(white: 1, alpha: 0.03).cgColor
+
+    private func applyArtworkRim(focused: Bool) {
+        card.contentView.layer.borderColor = browseMode
+            ? (focused ? Self.browseAccent : UIColor.white.withAlphaComponent(0.14)).cgColor
+            : (focused ? UIColor.clear.cgColor : Self.restingRim)
+        card.contentView.layer.borderWidth = browseMode && focused ? 3 : 1
+    }
+
+    private func setBrowseMode(_ enabled: Bool) {
+        if enabled != browseMode {
+            artworkLoadTask?.cancel()
+            currentArtworkURL = nil
+            artworkImageView.image = nil
+        }
+        browseMode = enabled
+        browseGradient.isHidden = !enabled
+        browseStack.isHidden = !enabled
+        infoBar.isHidden = enabled
+        titleLogoView.isHidden = enabled
+        applyArtworkRim(focused: isFocused)
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -171,14 +222,15 @@ final class ContinueWatchingCell: UICollectionViewCell {
         card.contentView.layer.cornerCurve = .continuous
         card.contentView.clipsToBounds = true
         // The rim Apple's floating view draws at rest (its highlightStyle is private).
-        card.contentView.layer.borderWidth = 1
+        browseGradient.frame = card.contentView.bounds
+        applyArtworkRim(focused: isFocused)
         CATransaction.commit()
     }
 
     // MARK: - Configure
 
     func configure(item: PlexMetadata) {
-        infoBar.isHidden = false
+        setBrowseMode(false)
         // Title-logo view fetches the clearLogo asynchronously (with a
         // text fallback if there is none).
         let url = artworkURL(for: item)
@@ -196,9 +248,19 @@ final class ContinueWatchingCell: UICollectionViewCell {
     }
 
     func configure(item: MediaItem, browseArtwork: Bool) {
-        // Discovery cards use the artwork and title only, not the resume controls.
-        infoBar.isHidden = browseArtwork
+        setBrowseMode(browseArtwork)
         let (logoURL, url) = Self.urls(for: item)
+        if browseArtwork {
+            titleLogoView.prepareForReuse()
+            browseTitle.text = item.title
+            var parts: [String] = []
+            if let year = item.year { parts.append(String(year)) }
+            if let genre = item.genres?.first, !genre.isEmpty { parts.append(genre) }
+            browseMetadata.text = parts.joined(separator: " · ")
+            browseMetadata.isHidden = parts.isEmpty
+            loadBrowseArtwork(from: url, failureKind: item.kind)
+            return
+        }
         // The show's name, as on the Plex path: the still and logo are the show's too.
         titleLogoView.configure(logoURL: logoURL, fallbackTitle: item.seriesTitle ?? item.title, artworkURL: url)
 
@@ -235,10 +297,40 @@ final class ContinueWatchingCell: UICollectionViewCell {
         placeholderIcon.isHidden = true
         titleLogoView.prepareForReuse()
         infoBar.reset()
+        setBrowseMode(false)
+        browseTitle.text = nil
+        browseMetadata.text = nil
         setCaption(for: nil)
     }
 
     // MARK: - Artwork
+
+    private func loadBrowseArtwork(from url: URL?, failureKind: MediaKind) {
+        artworkLoadTask?.cancel()
+        let failureIcon = failurePlaceholderImage(for: failureKind)
+        guard let url else {
+            currentArtworkURL = nil
+            artworkImageView.image = nil
+            placeholderView.isHidden = false
+            placeholderIcon.image = failureIcon
+            placeholderIcon.isHidden = false
+            return
+        }
+        if currentArtworkURL == url, artworkImageView.image != nil { return }
+        currentArtworkURL = url
+        artworkImageView.image = ImageCacheManager.shared.cachedImage(for: url)
+        placeholderView.isHidden = artworkImageView.image != nil
+        placeholderIcon.isHidden = true
+        guard artworkImageView.image == nil else { return }
+        artworkLoadTask = Task { [weak self] in
+            let image = await ImageCacheManager.shared.image(for: url)
+            guard !Task.isCancelled, let self, self.browseMode, self.currentArtworkURL == url else { return }
+            self.artworkImageView.image = image
+            self.placeholderView.isHidden = image != nil
+            self.placeholderIcon.image = failureIcon
+            self.placeholderIcon.isHidden = image != nil
+        }
+    }
 
     /// MediaItem path: resolves failure icon via MediaKind then delegates.
     private func loadArtwork(from url: URL?, failureKind: MediaKind) {
@@ -275,7 +367,7 @@ final class ContinueWatchingCell: UICollectionViewCell {
                 await ContinueWatchingCardCompositor.image(.card, for: url, geometry: geometry, scale: scale)
             }
             await MainActor.run {
-                guard let self, self.currentArtworkURL == url else { return }
+                guard !Task.isCancelled, let self, !self.browseMode, self.currentArtworkURL == url else { return }
                 if let image {
                     self.artworkImageView.image = image
                     self.placeholderView.isHidden = true

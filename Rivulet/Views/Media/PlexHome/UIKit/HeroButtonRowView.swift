@@ -346,6 +346,13 @@ final class HeroPillButton: UIControl {
     /// The focused Play fill reads 229 on Apple's, not pure white.
     static let focusedFill = UIColor(white: 0.9, alpha: 1)
 
+    var cinemaStyle = false {
+        didSet {
+            guard cinemaStyle != oldValue else { return }
+            applyPalette(focused: isFocused)
+        }
+    }
+
     var title: String = "" {
         didSet { titleLabel.text = title }
     }
@@ -465,16 +472,30 @@ final class HeroPillButton: UIControl {
         }
     }
 
+    private func applyPalette(focused: Bool) {
+        if cinemaStyle {
+            background.backgroundColor = focused
+                ? UIColor(red: 0.71, green: 1, blue: 0.92, alpha: 1)
+                : UIColor(red: 0.39, green: 0.89, blue: 0.78, alpha: 1)
+            materialBackground.alpha = 0
+            strokeLayer.opacity = 0
+            titleLabel.textColor = UIColor(red: 0.04, green: 0.12, blue: 0.14, alpha: 1)
+            iconView.tintColor = titleLabel.textColor
+        } else {
+            background.backgroundColor = focused ? HeroPillButton.focusedFill : HeroPillButton.restingFill
+            materialBackground.alpha = focused ? 0 : HeroPillButton.restingGlassAlpha
+            strokeLayer.opacity = focused ? 0 : 1
+            titleLabel.textColor = focused ? .black : .white
+            iconView.tintColor = focused ? .black : .white
+        }
+    }
+
     private func applyFocusVisuals(focused: Bool) {
         UIView.animate(withDuration: 0.25, delay: 0, usingSpringWithDamping: 0.8,
                        initialSpringVelocity: 0, options: [.allowUserInteraction, .beginFromCurrentState]) {
             self.transform = focused
                 ? CGAffineTransform(scaleX: HeroPillButton.focusScale, y: HeroPillButton.focusScale) : .identity
-            self.background.backgroundColor = focused ? HeroPillButton.focusedFill : HeroPillButton.restingFill
-            self.materialBackground.alpha = focused ? 0 : HeroPillButton.restingGlassAlpha
-            self.strokeLayer.opacity = focused ? 0 : 1
-            self.titleLabel.textColor = focused ? .black : .white
-            self.iconView.tintColor = focused ? .black : .white
+            self.applyPalette(focused: focused)
         }
     }
 
