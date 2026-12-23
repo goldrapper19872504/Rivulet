@@ -13,6 +13,7 @@ nonisolated enum BoundedDownload {
     struct ServerCredential {
         let origin: URL
         let value: URLCredential
+        var strictOrigin = false
 
         func matches(_ space: URLProtectionSpace) -> Bool {
             guard !space.isProxy(), let scheme = origin.scheme?.lowercased(),
@@ -23,8 +24,9 @@ nonisolated enum BoundedDownload {
             let sameHost = host.trimmingCharacters(in: brackets).caseInsensitiveCompare(
                 space.host.trimmingCharacters(in: brackets)) == .orderedSame
             guard sameHost else { return false }
-            // The same host over https, e.g. a proxy upgrading http, may have it too.
-            if space.protocol?.lowercased() == "https" { return true }
+            // Ordinary API requests can follow a same-host HTTPS upgrade. Artwork
+            // is intentionally restricted to the configured origin, even on redirects.
+            if !strictOrigin, space.protocol?.lowercased() == "https" { return true }
             let defaultPort = scheme == "https" ? 443 : 80
             return space.protocol?.lowercased() == scheme
                 && (origin.port ?? defaultPort) == (space.port > 0 ? space.port : defaultPort)

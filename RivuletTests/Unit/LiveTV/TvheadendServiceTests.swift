@@ -144,9 +144,10 @@ final class TvheadendServiceTests: XCTestCase {
         XCTAssertEqual(anonymous.first?.iconURL?.absoluteString, "http://logos.test/api/channels/logos/266492/cache/")
         XCTAssertEqual(anonymous.first { $0.name == "Picon Channel" }?.iconURL?.absoluteString,
                        "http://tvh.test:9981/imagecache/7")
-        // The image loader sends no login, and the imagecache needs one.
+        // Signed-in clients also keep the cache URL; credentials are supplied at download time.
         let signedIn = TvheadendService.channels(from: grid, tags: tags, server: server, signedIn: true)
-        XCTAssertNil(signedIn.first { $0.name == "Picon Channel" }?.iconURL)
+        XCTAssertEqual(signedIn.first { $0.name == "Picon Channel" }?.iconURL?.absoluteString,
+                       "http://tvh.test:9981/imagecache/7")
     }
 
     // MARK: Guide
@@ -174,6 +175,15 @@ final class TvheadendServiceTests: XCTestCase {
         let grid: [String: Any] = ["entries": [["eventId": 1, "channelUuid": "c", "start": 100, "stop": 200,
                                                 "title": "T", "image": "imagecache/5"]]]
         XCTAssertNil(TvheadendService.events(from: grid).first?.imageURL)
+        XCTAssertEqual(TvheadendService.events(from: grid, server: server).first?.imageURL?.absoluteString,
+                       "http://tvh.test:9981/imagecache/5")
+    }
+
+    func test_artworkCredentialsStayOnServerOrigin() throws {
+        XCTAssertTrue(TvheadendService.isServerArtwork(try XCTUnwrap(URL(string: "http://tvh.test:9981/imagecache/5")), server: server))
+        XCTAssertFalse(TvheadendService.isServerArtwork(try XCTUnwrap(URL(string: "http://tvh.test:9982/imagecache/5")), server: server))
+        XCTAssertFalse(TvheadendService.isServerArtwork(try XCTUnwrap(URL(string: "http://other.test:9981/imagecache/5")), server: server))
+        XCTAssertFalse(TvheadendService.isServerArtwork(try XCTUnwrap(URL(string: "http://tvh.test:9981/api/serverinfo")), server: server))
     }
 
     func test_eventsURL_asksOnlyTheWindow() throws {

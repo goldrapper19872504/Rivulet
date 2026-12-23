@@ -123,7 +123,7 @@ actor TvheadendService {
     /// The guide airing between `from` and `to`, earliest first. A DVB guide runs
     /// to two weeks, so asking for all of it would hold tens of megabytes of JSON.
     func fetchEvents(from: Date, to: Date) async throws -> [TvheadendEvent] {
-        Self.events(from: try await json(eventsURL(from: from, to: to), limit: BoundedDownload.guideLimit))
+        Self.events(from: try await json(eventsURL(from: from, to: to), limit: BoundedDownload.guideLimit), server: account.server)
     }
 
     nonisolated func eventsURL(from: Date, to: Date) -> URL {
@@ -254,18 +254,44 @@ actor TvheadendService {
         }
     }
 
-    /// The channel's own web icon, else Tvheadend's copy. The imagecache needs the
-    /// login, which the image loader does not send, so signed-in sources skip it.
+    /// Tvheadend may return an external URL or a relative imagecache path.
+    /// The tvOS image loader authenticates only to the configured server.
     private nonisolated static func icon(_ entry: [String: Any], server: URL, signedIn: Bool) -> URL? {
-        for candidate in [string(entry["icon"]), string(entry["icon_public_url"])].compactMap({ $0 }) {
-            let lower = candidate.lowercased()
-            if lower.hasPrefix("http://") || lower.hasPrefix("https://") { return URL(string: candidate) }
+        for candidate in [string(entry["icon_public_url"]), string(entry["icon"])].compactMap({ $0 }) {
+            if let url = artworkURL(candidate, server: server) { return url }
         }
-        guard !signedIn, let cached = string(entry["icon_public_url"]), cached.hasPrefix("imagecache/") else { return nil }
-        return server.appending(path: cached)
+        return nil
     }
 
-    nonisolated static func events(from grid: Any) -> [TvheadendEvent] {
+    nonisolated static func artworkURL(_ raw: String, server: URL?) -> URL? {
+        let value = raw.replacingOccurrences(of: "&amp;", with: "&")
+        if let url = URL(string: value), let scheme = url.scheme?.lowercased(),
+           (scheme == "http" || scheme == "https"), url.host != nil,
+           url.user == nil, url.password == nil {
+            return url
+        }
+        // Only resolve Tvheadend's own numeric cache IDs, not arbitrary local paths.
+        let path = value.hasPrefix("/") ? String(value.dropFirst()) : value
+        let prefix = "imagecache/"
+        guard let server, path.hasPrefix(prefix),
+              let id = Int(path.dropFirst(prefix.count)), id >= 0 else { return nil }
+        return server.appending(path: "imagecache/\(id)")
+    }
+
+    /// The exact configured origin; never send artwork credentials to third-party hosts.
+    nonisolated static func isServerArtwork(_ url: URL, server: URL) -> Bool {
+        guard let scheme = server.scheme?.lowercased(), scheme == "http" || scheme == "https",
+              url.scheme?.lowercased() == scheme,
+              let host = server.host, url.host?.lowercased() == host.lowercased(),
+              url.user == nil, url.password == nil else { return false }
+        let defaultPort = scheme == "https" ? 443 : 80
+        guard (server.port ?? defaultPort) == (url.port ?? defaultPort) else { return false }
+        let prefix = server.appending(path: "imagecache").path + "/"
+        guard url.path.hasPrefix(prefix), let id = Int(url.path.dropFirst(prefix.count)), id >= 0 else { return false }
+        return true
+    }
+
+    nonisolated static func events(from grid: Any, server: URL? = nil) -> [TvheadendEvent] {
         ((grid as? [String: Any])?["entries"] as? [[String: Any]] ?? []).compactMap { entry in
             guard let eventId = (entry["eventId"] as? NSNumber)?.intValue,
                   let channel = string(entry["channelUuid"]),
@@ -283,11 +309,7 @@ actor TvheadendService {
                                   episode: string(entry["episodeOnscreen"]),
                                   seriesLink: string(entry["serieslinkUri"]),
                                   isNew: (entry["new"] as? NSNumber)?.boolValue ?? false,
-                                  // XMLTV-fed guides keep the feed's `&amp;`.
-                                  // Only absolute URLs: the imagecache copy needs a login the loader lacks.
-                                  imageURL: string(entry["image"]).flatMap {
-                                      URL(string: $0.replacingOccurrences(of: "&amp;", with: "&"))
-                                  }.flatMap { $0.scheme?.lowercased().hasPrefix("http") == true ? $0 : nil },
+                                  imageURL: string(entry["image"]).flatMap { artworkURL($0, server: server) },
                                   year: year)
         }
     }

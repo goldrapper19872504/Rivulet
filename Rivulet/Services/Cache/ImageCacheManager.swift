@@ -377,7 +377,22 @@ actor ImageCacheManager: NSObject {
             for attempt in 0..<maxAttempts {
                 let isLastAttempt = attempt == maxAttempts - 1
                 do {
-                    let (data, response) = try await self.session.data(from: url)
+                    let data: Data
+                    let response: URLResponse
+                    // Do not put credentials in the URL or in image cache keys.
+                    // BoundedDownload answers only Basic/Digest challenges on this exact origin.
+                    if url.path.contains("/imagecache/"),
+                       let account = await LiveTVDataStore.shared.tvheadendArtworkAccount(for: url),
+                       var credential = account.credential {
+                        credential.strictOrigin = true
+                        let config = URLSessionConfiguration.ephemeral
+                        config.timeoutIntervalForRequest = 10
+                        config.timeoutIntervalForResource = 20
+                        (data, response) = try await BoundedDownload.data(
+                            for: URLRequest(url: url), limit: 16 << 20, configuration: config, credential: credential)
+                    } else {
+                        (data, response) = try await self.session.data(from: url)
+                    }
 
                     guard let httpResponse = response as? HTTPURLResponse else {
                         return nil

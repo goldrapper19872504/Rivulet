@@ -2051,12 +2051,12 @@ final class LiveTVAetherPlayerViewController: UIViewController {
             meta.append(String(localized: "Next: \(next.title) at \(Self.timeFormatter.string(from: next.startTime))"))
         }
         let card = PlayerInfoCardView(content: .init(
-            posterURL: current?.posterURL ?? channel.logoURL,
+            posterURL: current?.landscapeURL ?? current?.posterURL ?? current?.iconURL ?? channel.logoURL,
             title: current?.title ?? channel.name,
             summary: current?.description,
             badges: [current?.contentRating].compactMap { $0 },
             metaLine: meta.filter { !$0.isEmpty },
-            posterFits: current?.posterURL == nil,
+            posterFits: current?.landscapeURL == nil && current?.posterURL == nil && current?.iconURL == nil,
             showsFromBeginning: false))
         card.onExpandSummary = { [weak self] _ in
             self?.presentDescription(current?.description ?? "")
@@ -3082,8 +3082,10 @@ private final class LiveChannelPreviewCell: UICollectionViewCell {
     private let progress = UIView()
     private let progressFill = UIView()
     private var progressWidth: NSLayoutConstraint?
-    private var artworkURL: URL?
+    private var artworkURLs: [URL] = []
     private var artworkTask: Task<Void, Never>?
+    private var artworkLoaded = false
+    private let artworkPlaceholder = UILabel()
 
     override init(frame: CGRect) {
         super.init(frame: frame)
@@ -3097,6 +3099,17 @@ private final class LiveChannelPreviewCell: UICollectionViewCell {
         image.clipsToBounds = true
         image.tintColor = .white
         image.backgroundColor = UIColor.white.withAlphaComponent(0.05)
+        artworkPlaceholder.textColor = UIColor.white.withAlphaComponent(0.85)
+        artworkPlaceholder.font = .systemFont(ofSize: 28, weight: .semibold)
+        artworkPlaceholder.textAlignment = .center
+        artworkPlaceholder.numberOfLines = 2
+        image.addSubview(artworkPlaceholder)
+        artworkPlaceholder.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            artworkPlaceholder.centerYAnchor.constraint(equalTo: image.centerYAnchor),
+            artworkPlaceholder.leadingAnchor.constraint(equalTo: image.leadingAnchor, constant: 16),
+            artworkPlaceholder.trailingAnchor.constraint(equalTo: image.trailingAnchor, constant: -16)
+        ])
         for label in [station, title, times, nextTitle] {
             label.textColor = .white
             label.numberOfLines = 1
@@ -3152,8 +3165,10 @@ private final class LiveChannelPreviewCell: UICollectionViewCell {
         super.prepareForReuse()
         artworkTask?.cancel()
         artworkTask = nil
-        artworkURL = nil
+        artworkURLs = []
+        artworkLoaded = false
         image.image = nil
+        artworkPlaceholder.isHidden = false
     }
 
     func configure(channel: UnifiedChannel, program: UnifiedProgram?, next: UnifiedProgram?, playing: Bool) {
@@ -3181,25 +3196,36 @@ private final class LiveChannelPreviewCell: UICollectionViewCell {
             progress.isHidden = true
         }
         accessibilityLabel = [station.text, title.text, times.text, nextTitle.text].compactMap { $0 }.joined(separator: ", ")
-        loadArtwork(program?.posterURL ?? channel.logoURL, fallback: channel.logoURL)
+        artworkPlaceholder.text = channel.name
+        loadArtwork([program?.landscapeURL, program?.iconURL, program?.posterURL, channel.logoURL].compactMap { $0 })
         applyFocus(isFocused)
     }
 
-    private func loadArtwork(_ url: URL?, fallback: URL?) {
-        if artworkURL == url, image.image != nil { return }
-        if artworkURL == url, artworkTask != nil { return }
+    private func loadArtwork(_ candidates: [URL]) {
+        var seen = Set<URL>()
+        let urls = candidates.filter { seen.insert($0).inserted }
+        if artworkURLs == urls, artworkLoaded || artworkTask != nil { return }
         artworkTask?.cancel()
-        artworkURL = url
-        image.image = UIImage(systemName: "tv")
+        artworkTask = nil
+        artworkURLs = urls
+        artworkLoaded = false
+        image.image = nil
+        artworkPlaceholder.isHidden = false
         image.contentMode = .scaleAspectFit
-        guard let url else { return }
+        guard !urls.isEmpty else { return }
         artworkTask = Task { [weak self] in
-            var artwork = await ImageCacheManager.shared.image(for: url)
-            if artwork == nil, let fallback, fallback != url, !Task.isCancelled {
-                artwork = await ImageCacheManager.shared.image(for: fallback)
+            for url in urls {
+                guard !Task.isCancelled else { return }
+                if let artwork = await ImageCacheManager.shared.image(for: url) {
+                    guard let self, !Task.isCancelled, self.artworkURLs == urls else { return }
+                    self.image.image = artwork
+                    self.artworkLoaded = true
+                    self.artworkPlaceholder.isHidden = true
+                    self.artworkTask = nil
+                    return
+                }
             }
-            guard let self, !Task.isCancelled, self.artworkURL == url else { return }
-            if let artwork { self.image.image = artwork }
+            guard let self, !Task.isCancelled, self.artworkURLs == urls else { return }
             self.artworkTask = nil
         }
     }

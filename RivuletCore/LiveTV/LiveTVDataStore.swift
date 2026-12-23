@@ -112,6 +112,15 @@ class LiveTVDataStore: ObservableObject {
     private var providers: [String: any LiveTVProvider] = [:] {
         didSet { providersGeneration += 1 }
     }
+    /// Only active sources may authenticate requests to their own imagecache.
+    /// If multiple users share an origin, never guess which login to send.
+    func tvheadendArtworkAccount(for url: URL) -> TvheadendAccount? {
+        let matches = providers.values.compactMap { ($0 as? IPTVProvider)?.tvheadendAccount }
+            .filter { $0.isSignedIn && TvheadendService.isServerArtwork(url, server: $0.server) }
+        guard let first = matches.first, matches.allSatisfy({ $0 == first }) else { return nil }
+        return first
+    }
+
     /// Bumped when the source set changes. A load started for an older set is
     /// cancelled; one for the current set is waited on (see `loadChannels`).
     private var providersGeneration = 0
