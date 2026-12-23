@@ -285,6 +285,93 @@ actor TvheadendService {
         return nil
     }
 
+    /// Local configured artwork always takes priority. A small name-based
+    /// fallback covers common German channels when Picons are missing or broken.
+    /// Source: iptv-org/database data/logos.csv (active PNG entries, 2026-12-23).
+    private nonisolated static let germanLogoURLs: [String: String] = [
+        "DASERSTE": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d1/ARD_Dachmarke_2014.svg/960px-ARD_Dachmarke_2014.svg.png",
+        "ARD": "https://upload.wikimedia.org/wikipedia/commons/thumb/d/d1/ARD_Dachmarke_2014.svg/960px-ARD_Dachmarke_2014.svg.png",
+        "ZDF": "https://i.imgur.com/rtLb6m9.png",
+        "RTL": "https://i.imgur.com/94K94k2.png",
+        "RTLTELEVISION": "https://i.imgur.com/94K94k2.png",
+        "RTL2": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f1/RTLZWEI_Logo_2019.svg/960px-RTLZWEI_Logo_2019.svg.png",
+        "RTLII": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f1/RTLZWEI_Logo_2019.svg/960px-RTLZWEI_Logo_2019.svg.png",
+        "RTLZWEI": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f1/RTLZWEI_Logo_2019.svg/960px-RTLZWEI_Logo_2019.svg.png",
+        "VOX": "https://i.imgur.com/QPcmfZb.png",
+        "VOXUP": "https://i.imgur.com/tUTspbW.png",
+        "SAT1": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f8/Neues_Sat._1_Logo_transparent.png/960px-Neues_Sat._1_Logo_transparent.png",
+        "SAT1GOLD": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/6d/Sat.1_Gold_Logo_2019.svg/960px-Sat.1_Gold_Logo_2019.svg.png",
+        "PRO7": "https://i.imgur.com/zZOk3nh.png",
+        "PROSIEBEN": "https://i.imgur.com/zZOk3nh.png",
+        "PROSIEBENMAXX": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/ProSieben_MAXX_Logo.svg/960px-ProSieben_MAXX_Logo.svg.png",
+        "PRO7MAXX": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e2/ProSieben_MAXX_Logo.svg/960px-ProSieben_MAXX_Logo.svg.png",
+        "KABEL1": "https://i.imgur.com/6pulSHZ.png",
+        "KABELEINS": "https://i.imgur.com/6pulSHZ.png",
+        "KABEL1DOKU": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/07/Kabel_eins_Doku_Logo_2016.svg/960px-Kabel_eins_Doku_Logo_2016.svg.png",
+        "KABELEINSDOKU": "https://upload.wikimedia.org/wikipedia/commons/thumb/0/07/Kabel_eins_Doku_Logo_2016.svg/960px-Kabel_eins_Doku_Logo_2016.svg.png",
+        "SUPERRTL": "https://i.imgur.com/KbdK8t9.png",
+        "RTLSUPER": "https://i.imgur.com/KbdK8t9.png",
+        "RTLUP": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/9a/RTLup_Logo_2021.svg/960px-RTLup_Logo_2021.svg.png",
+        "NITRO": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Nitro_Logo.svg/960px-Nitro_Logo.svg.png",
+        "RTLNITRO": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/87/Nitro_Logo.svg/960px-Nitro_Logo.svg.png",
+        "ZDFNEO": "https://i.imgur.com/1JIIGgL.png",
+        "ZDFINFO": "https://i.imgur.com/vtq1IWp.png",
+        "ARTE": "https://i.imgur.com/ecXMjNl.png",
+        "3SAT": "https://upload.wikimedia.org/wikipedia/commons/thumb/8/81/3sat_2019.svg/960px-3sat_2019.svg.png",
+        "DMAX": "https://upload.wikimedia.org/wikipedia/commons/thumb/9/98/DMAX_BLACK.svg/960px-DMAX_BLACK.svg.png",
+        "TELE5": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/5a/Tele_5_Logo_2021.svg/500px-Tele_5_Logo_2021.svg.png",
+        "SIXX": "https://upload.wikimedia.org/wikipedia/commons/thumb/1/12/Sixx_Logo.svg/960px-Sixx_Logo.svg.png",
+        "SPORT1": "https://i.imgur.com/Tsjt7v9.png",
+        "KIKA": "https://i.imgur.com/vZdNp5S.png",
+        "PHOENIX": "https://i.imgur.com/T1532t9.png",
+        "NTV": "https://upload.wikimedia.org/wikipedia/commons/thumb/f/f6/N-tv_logo-september2017.svg/960px-N-tv_logo-september2017.svg.png",
+        "WELT": "https://i.imgur.com/s4TZoxx.png",
+        "N24DOKU": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3f/N24Doku.svg/960px-N24Doku.svg.png",
+        "ONE": "https://upload.wikimedia.org/wikipedia/commons/thumb/3/3d/One_2022.svg/960px-One_2022.svg.png",
+        "TAGESSCHAU24": "https://i.imgur.com/LH0Gctv.png",
+        "BR": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/51/Logo_Bayerischer_Rundfunk_2024.svg/960px-Logo_Bayerischer_Rundfunk_2024.svg.png",
+        "BRFERNSEHEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/51/Logo_Bayerischer_Rundfunk_2024.svg/960px-Logo_Bayerischer_Rundfunk_2024.svg.png",
+        "BRSÜD": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/51/Logo_Bayerischer_Rundfunk_2024.svg/960px-Logo_Bayerischer_Rundfunk_2024.svg.png",
+        "BRNORD": "https://upload.wikimedia.org/wikipedia/commons/thumb/5/51/Logo_Bayerischer_Rundfunk_2024.svg/960px-Logo_Bayerischer_Rundfunk_2024.svg.png",
+        "MDR": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/61/MDR_Logo_2017.svg/960px-MDR_Logo_2017.svg.png",
+        "MDRFERNSEHEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/61/MDR_Logo_2017.svg/960px-MDR_Logo_2017.svg.png",
+        "MDRSACHSEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/61/MDR_Logo_2017.svg/960px-MDR_Logo_2017.svg.png",
+        "MDRTHÜRINGEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/61/MDR_Logo_2017.svg/960px-MDR_Logo_2017.svg.png",
+        "MDRSANHALT": "https://upload.wikimedia.org/wikipedia/commons/thumb/6/61/MDR_Logo_2017.svg/960px-MDR_Logo_2017.svg.png",
+        "NDR": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Logo_NDR_Fernsehen_2017.svg/960px-Logo_NDR_Fernsehen_2017.svg.png",
+        "NDRFERNSEHEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Logo_NDR_Fernsehen_2017.svg/960px-Logo_NDR_Fernsehen_2017.svg.png",
+        "NDRHAMBURG": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Logo_NDR_Fernsehen_2017.svg/960px-Logo_NDR_Fernsehen_2017.svg.png",
+        "NDRNIEDERSACHSEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Logo_NDR_Fernsehen_2017.svg/960px-Logo_NDR_Fernsehen_2017.svg.png",
+        "NDRSCHLESWIGHOLSTEIN": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Logo_NDR_Fernsehen_2017.svg/960px-Logo_NDR_Fernsehen_2017.svg.png",
+        "NDRMECKLENBURGVORPOMMERN": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/e9/Logo_NDR_Fernsehen_2017.svg/960px-Logo_NDR_Fernsehen_2017.svg.png",
+        "WDR": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/WDR_Fernsehen_Logo_2018.svg/960px-WDR_Fernsehen_Logo_2018.svg.png",
+        "WDRFERNSEHEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/WDR_Fernsehen_Logo_2018.svg/960px-WDR_Fernsehen_Logo_2018.svg.png",
+        "WDRKÖLN": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/22/WDR_Fernsehen_Logo_2018.svg/960px-WDR_Fernsehen_Logo_2018.svg.png",
+        "SWR": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/26/SWR_Logo_2023.svg/960px-SWR_Logo_2023.svg.png",
+        "SWRFERNSEHEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/26/SWR_Logo_2023.svg/960px-SWR_Logo_2023.svg.png",
+        "SWRBW": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/26/SWR_Logo_2023.svg/960px-SWR_Logo_2023.svg.png",
+        "SWRRP": "https://upload.wikimedia.org/wikipedia/commons/thumb/2/26/SWR_Logo_2023.svg/960px-SWR_Logo_2023.svg.png",
+        "RBB": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Rbb_Fernsehen_Logo_2017.08.svg/960px-Rbb_Fernsehen_Logo_2017.08.svg.png",
+        "RBBFERNSEHEN": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Rbb_Fernsehen_Logo_2017.08.svg/960px-Rbb_Fernsehen_Logo_2017.08.svg.png",
+        "RBBBERLIN": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Rbb_Fernsehen_Logo_2017.08.svg/960px-Rbb_Fernsehen_Logo_2017.08.svg.png",
+        "RBBBRANDENBURG": "https://upload.wikimedia.org/wikipedia/commons/thumb/e/ec/Rbb_Fernsehen_Logo_2017.08.svg/960px-Rbb_Fernsehen_Logo_2017.08.svg.png",
+        "COMEDYCENTRAL": "https://upload.wikimedia.org/wikipedia/commons/thumb/a/aa/Comedy_Central_2018.svg/960px-Comedy_Central_2018.svg.png",
+        "NICKELODEON": "https://i.imgur.com/E84jnP8.png",
+        "NICK": "https://i.imgur.com/E84jnP8.png",
+        "DELUXEMUSIC": "https://i.imgur.com/HimuPPb.png",
+        "DF1": "https://i.imgur.com/IOZICW5.png"
+    ]
+
+    nonisolated static func fallbackLogo(for name: String) -> URL? {
+        var normalized = name.uppercased().trimmingCharacters(in: .whitespacesAndNewlines)
+        for suffix in [" UHD", " FHD", " HD+", " HD", " SD"] where normalized.hasSuffix(suffix) {
+            normalized = String(normalized.dropLast(suffix.count))
+            break
+        }
+        let key = normalized.filter { $0.isLetter || $0.isNumber }
+        return germanLogoURLs[key].flatMap { URL(string: $0) }
+    }
+
     nonisolated static func artworkURL(_ raw: String, server: URL?) -> URL? {
         let value = raw.replacingOccurrences(of: "&amp;", with: "&")
         if let url = URL(string: value), let scheme = url.scheme?.lowercased(),

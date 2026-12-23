@@ -1019,7 +1019,7 @@ final class LiveTVAetherPlayerViewController: UIViewController {
             title: current?.title ?? channel.name,
             channelName: channel.name,
             isPlaying: !isUserPaused,
-            artworkURL: current?.posterURL ?? current?.landscapeURL ?? current?.iconURL ?? channel.logoURL,
+            artworkURL: current?.posterURL ?? current?.landscapeURL ?? current?.iconURL ?? channel.logoCandidates.first,
             onScreenAt: onScreenAt
         )
     }
@@ -3197,7 +3197,7 @@ private final class LiveChannelPreviewCell: UICollectionViewCell {
         }
         accessibilityLabel = [station.text, title.text, times.text, nextTitle.text].compactMap { $0 }.joined(separator: ", ")
         artworkPlaceholder.text = channel.name
-        loadArtwork([program?.landscapeURL, program?.iconURL, program?.posterURL, channel.logoURL].compactMap { $0 })
+        loadArtwork([program?.landscapeURL, program?.iconURL, program?.posterURL].compactMap { $0 } + channel.logoCandidates)
         applyFocus(isFocused)
     }
 

@@ -1028,18 +1028,19 @@ private final class LiveChannelSidebarCell: UICollectionViewCell {
             track.isHidden = true
         }
 
-        loadLogo(channel.logoURL)
+        loadLogo(channel.logoCandidates)
         applyFocus(isFocused)
     }
 
-    private func loadLogo(_ url: URL?) {
+    private func loadLogo(_ candidates: [URL]) {
+        let url = candidates.first
         guard url != logoURL else { return }
         imageTask?.cancel()
         logoURL = url
         logo.image = nil
         guard let url else { return }
         imageTask = Task { [weak self] in
-            let image = await ImageCacheManager.shared.image(for: url)
+            let image = await ImageCacheManager.shared.channelLogo(for: candidates)
             guard let self, !Task.isCancelled, self.logoURL == url else { return }
             self.logo.image = image?.legibleChannelLogo
         }

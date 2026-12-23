@@ -245,9 +245,10 @@ final class LiveCardCell: UICollectionViewCell {
         // wide), else the channel's logo over a blurred field of the
         // programme's other art, or of the logo itself.
         let art = EPGImageClassifier.shared.wideArt(for: program) ?? item.recording?.posterURL
-        let logo = channel?.logoURL
+        let candidates = channel?.logoCandidates ?? []
+        let logo = candidates.first
         load(art: art)
-        load(logo: logo, asFallback: art == nil)
+        load(logo: candidates, asFallback: art == nil)
         load(field: art == nil ? (program?.posterURL ?? program?.iconURL ?? logo) : nil)
         measure(art == nil ? program?.iconURL : nil, then: item)
     }
@@ -374,7 +375,8 @@ final class LiveCardCell: UICollectionViewCell {
 
     /// The logo goes big in the middle when there is no art, and small in
     /// the corner when there is.
-    private func load(logo url: URL?, asFallback: Bool) {
+    private func load(logo candidates: [URL], asFallback: Bool) {
+        let url = candidates.first
         logoFallback.isHidden = !asFallback
         cornerLogo.isHidden = asFallback
         guard url != logoURL else {
@@ -389,7 +391,7 @@ final class LiveCardCell: UICollectionViewCell {
         cornerLogo.image = nil
         guard let url else { return }
         logoTask = Task { [weak self] in
-            let image = await ImageCacheManager.shared.image(for: url, quality: asFallback ? .thumb : .logo)?.legibleChannelLogo
+            let image = await ImageCacheManager.shared.channelLogo(for: candidates, quality: asFallback ? .thumb : .logo)?.legibleChannelLogo
             guard let self, !Task.isCancelled, self.logoURL == url else { return }
             if asFallback {
                 self.logoFallback.image = image

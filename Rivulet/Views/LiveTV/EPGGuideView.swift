@@ -1876,12 +1876,13 @@ final class ChannelColumnView: UICollectionReusableView {
         logoHeight.constant = number == nil ? 70 : 52
         nameLabel.text = channel.name
         // Keep the channel name visible until a usable logo actually arrives.
-        nameLabel.isHidden = currentLogoURL == channel.logoURL && logo.image != nil
+        nameLabel.isHidden = currentLogoURL == channel.logoCandidates.first && logo.image != nil
 
         // Reused cells get reconfigured rapidly during fast guide scrolling.
         // Track the URL each in-flight load belongs to and cancel on change,
         // so a slow response can never land its logo on the wrong channel.
-        let nextLogoURL = channel.logoURL
+        let candidates = channel.logoCandidates
+        let nextLogoURL = candidates.first
         if let nextLogoURL,
            currentLogoURL == nextLogoURL,
            logo.image != nil || logoLoadTask != nil {
@@ -1896,7 +1897,7 @@ final class ChannelColumnView: UICollectionReusableView {
         guard let url = currentLogoURL else { return }
 
         logoLoadTask = Task { [weak self] in
-            let image = await ImageCacheManager.shared.image(for: url, quality: .logo)?.legibleChannelLogo
+            let image = await ImageCacheManager.shared.channelLogo(for: candidates)?.legibleChannelLogo
             guard let self,
                   !Task.isCancelled,
                   self.currentLogoURL == url

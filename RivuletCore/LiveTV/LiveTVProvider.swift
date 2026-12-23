@@ -98,6 +98,12 @@ nonisolated struct UnifiedChannel: Identifiable, Hashable, Sendable {
     let name: String
     let callSign: String?
     let logoURL: URL?
+    /// The configured logo first, then a public station-specific fallback.
+    var logoCandidates: [URL] {
+        let fallback = sourceType == .tvheadend ? TvheadendService.fallbackLogo(for: name) : nil
+        var seen = Set<URL>()
+        return [logoURL, fallback].compactMap { $0 }.filter { seen.insert($0).inserted }
+    }
     let streamURL: URL?
     let tvgId: String?
     let groupTitle: String?

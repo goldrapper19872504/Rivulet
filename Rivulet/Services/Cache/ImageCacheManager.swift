@@ -219,6 +219,14 @@ actor ImageCacheManager: NSObject {
         return decoded
     }
 
+    func channelLogo(for candidates: [URL], quality: ImageQuality = .logo) async -> UIImage? {
+        for url in candidates {
+            guard !Task.isCancelled else { return nil }
+            if let result = await image(for: url, quality: quality) { return result }
+        }
+        return nil
+    }
+
     /// Get an image at full resolution for hero/backdrop surfaces.
     /// Thin wrapper over `image(for:quality:)` — kept for call-site clarity.
     func imageFullSize(for url: URL, forceRefresh: Bool = false) async -> UIImage? {
