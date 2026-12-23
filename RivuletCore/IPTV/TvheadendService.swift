@@ -146,13 +146,35 @@ actor TvheadendService {
         return url
     }
 
-    /// Request a fresh DVR ticket for each playback; never cache the ticket.
+    /// A signed-in server may answer the all-recordings playlist as an anonymous
+    /// request with an empty 200 response. The individual DVR playlist checks
+    /// recording access, so it challenges for the configured login instead.
     func ticketedRecordingURL(recordingUUID: String) async throws -> URL {
+        if let shortID = Self.recordingShortID(recordingUUID) {
+            do {
+                let data = try await fetch(url("playlist/ticket/dvrid/\(shortID)"), limit: BoundedDownload.playlistLimit)
+                if let result = Self.recordingTicketURL(fromPlaylist: data, server: account.server, recordingUUID: recordingUUID) {
+                    return result
+                }
+            } catch TvheadendError.httpError(let status) where status == 400 || status == 404 {
+                // Older servers may not implement the per-recording endpoint.
+            }
+        }
         let data = try await fetch(url("playlist/ticket/recordings"), limit: BoundedDownload.playlistLimit)
         guard let url = Self.recordingTicketURL(fromPlaylist: data, server: account.server, recordingUUID: recordingUUID) else {
             throw TvheadendError.noTicket
         }
         return url
+    }
+
+    /// Tvheadend's idnode short UUID on little-endian servers (x86/ARM):
+    /// first four UUID bytes in native order, masked to a positive signed int.
+    /// Always verify the returned full UUID before passing a ticket to the player.
+    nonisolated static func recordingShortID(_ uuid: String) -> UInt32? {
+        guard uuid.count == 32, uuid.utf8.count == 32,
+              uuid.utf8.allSatisfy({ (48...57).contains($0) || (65...70).contains($0) || (97...102).contains($0) }),
+              let prefix = UInt32(uuid.prefix(8), radix: 16) else { return nil }
+        return prefix.byteSwapped & 0x7fff_ffff
     }
 
     nonisolated static func recordingTicketURL(fromPlaylist data: Data, server: URL, recordingUUID: String) -> URL? {

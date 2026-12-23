@@ -280,4 +280,17 @@ final class TvheadendServiceTests: XCTestCase {
         XCTAssertEqual(url.absoluteString, "http://tvh.test:9981/dvrfile/ready?ticket=expected")
     }
 
+    func test_recordingShortIDMatchesTvheadend() {
+        XCTAssertEqual(TvheadendService.recordingShortID("9075a7ac6b24aa24487e3f1569f51f2e"), 0x2ca77590)
+        XCTAssertNil(TvheadendService.recordingShortID("ready"))
+    }
+
+    func test_recordingTicketRequestsIndividualPlaylist() async throws {
+        let uuid = "9075a7ac6b24aa24487e3f1569f51f2e"
+        let shortID: UInt32 = 0x2ca77590
+        mock("playlist/ticket/dvrid/\(shortID)", Data("#EXTM3U\nhttp://tvh.test:9981/dvrfile/\(uuid)?ticket=T\n".utf8))
+        let result = try await service().ticketedRecordingURL(recordingUUID: uuid)
+        XCTAssertEqual(result.path, "/dvrfile/\(uuid)")
+    }
+
 }

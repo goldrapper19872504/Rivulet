@@ -170,9 +170,9 @@ struct GuideLayoutView: View {
                 }
             }
         }
-        // Margins come from `EPGTheme.pageMargin`, like the rest of the app,
-        // not from the tvOS safe area (80pt leading, 60pt top).
-        .ignoresSafeArea()
+        // This guide now lives below a navigation bar. Respect the parent safe
+        // area so its first column and information text cannot extend outside
+        // the clipped content frame.
         .onAppear(perform: setupStartTime)
         .task {
             if dataStore.channels.isEmpty { await dataStore.loadChannels() }
@@ -291,7 +291,6 @@ struct GuideLayoutView: View {
             }
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topTrailing)
         }
-        .ignoresSafeArea()
         .task(id: Self.backdropURL(for: focusedProgram)) {
             await transitionBackdrop(to: Self.backdropURL(for: focusedProgram))
         }

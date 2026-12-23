@@ -426,7 +426,18 @@ private struct FinishedTvheadendPlayer: View {
             } catch is CancellationError {
                 player.stop()
             } catch {
-                failure = String(localized: "This recording couldn't be played. Check Tvheadend recording permissions.")
+                if let tvh = error as? TvheadendError {
+                    switch tvh {
+                    case .noTicket:
+                        failure = "Tvheadend returned no playback ticket for this recording."
+                    case .httpError(let status):
+                        failure = "Tvheadend returned HTTP \(status) for the recording."
+                    default:
+                        failure = tvh.errorDescription ?? "The recording could not be opened."
+                    }
+                } else {
+                    failure = "The recording could not be loaded by the player. Check the recording file format and availability."
+                }
             }
         }
         .onReceive(player.playbackStatePublisher) { state in
