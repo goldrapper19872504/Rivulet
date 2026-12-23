@@ -382,39 +382,71 @@ private struct FinishedTvheadendPlayer: View {
     @State private var duration: TimeInterval = 0
     @State private var failure: String?
 
+    private enum FocusTarget: Hashable { case video, rewind, play, forward, close }
+    @FocusState private var focused: FocusTarget?
+    @State private var controlsVisible = false
+    @State private var hideTask: Task<Void, Never>?
+
     var body: some View {
-        VStack(spacing: 16) {
+        ZStack(alignment: .bottom) {
+            Color.black
             AetherVideoSurfaceView(player: player)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay {
-                    if let failure {
-                        Text(failure).padding(40)
-                    } else if !ready {
-                        ProgressView()
+
+            // An invisible focus target receives remote input without occupying
+            // any layout space or drawing a button over the video.
+            Color.clear
+                .contentShape(Rectangle())
+                .focusable(!controlsVisible && failure == nil)
+                .focusEffectDisabled()
+                .focused($focused, equals: .video)
+                .onTapGesture { revealControls() }
+                .onMoveCommand { direction in
+                    guard ready, failure == nil else { return }
+                    switch direction {
+                    case .left: seek(by: -30)
+                    case .right: seek(by: 30)
+                    default: revealControls()
                     }
                 }
-            Text(recording.title).font(.headline)
-            ProgressView(value: max(0, min(position, duration)), total: max(1, duration))
-                .padding(.horizontal, 60)
-            HStack(spacing: 24) {
-                Text(clock(position))
-                Button { Task { await player.seekRelative(by: -30) } } label: {
-                    Image(systemName: "gobackward.30")
-                }.disabled(!ready)
-                Button { togglePlayback() } label: {
-                    Image(systemName: playing ? "pause.fill" : "play.fill")
-                }.disabled(!ready)
-                Button { Task { await player.seekRelative(by: 30) } } label: {
-                    Image(systemName: "goforward.30")
-                }.disabled(!ready)
-                Text(clock(duration))
-                Button(String(localized: "Close"), action: close)
+                .accessibilityLabel("Playback controls")
+
+            if controlsVisible {
+                transport
+                    .transition(.opacity)
             }
-            .padding(.bottom, 24)
+
+            if let failure {
+                VStack(spacing: 24) {
+                    Text(failure).multilineTextAlignment(.center)
+                    Button(String(localized: "Close"), action: close)
+                }
+                .padding(60)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(Color.black.opacity(0.65))
+            } else if !ready {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .allowsHitTesting(false)
+            }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .ignoresSafeArea()
         .background(Color.black)
-        .onExitCommand(perform: close)
-        .onPlayPauseCommand { if ready { togglePlayback() } }
+        .onAppear { focused = .video }
+        .onExitCommand {
+            if controlsVisible, ready, failure == nil, playing {
+                hideControls()
+            } else {
+                close()
+            }
+        }
+        .onPlayPauseCommand {
+            if ready, failure == nil { togglePlayback() }
+        }
+        .onChange(of: focused) { _, target in
+            if target != nil, target != .video { scheduleHide() }
+        }
         .task {
             do {
                 let url = try await LiveTVDataStore.shared.recordingPlaybackURL(for: recording)
@@ -442,7 +474,13 @@ private struct FinishedTvheadendPlayer: View {
         }
         .onReceive(player.playbackStatePublisher) { state in
             playing = state == .playing
-            if case .failed(let error) = state { failure = error.userFacingDescription }
+            if case .failed(let error) = state {
+                failure = error.userFacingDescription
+                hideTask?.cancel()
+                controlsVisible = false
+            } else if playing {
+                scheduleHide()
+            }
         }
         .onReceive(player.timePublisher) { time in
             if time.isFinite { position = time }
@@ -450,11 +488,91 @@ private struct FinishedTvheadendPlayer: View {
         .onReceive(player.durationPublisher) { value in
             if value.isFinite { duration = max(0, value) }
         }
-        .onDisappear { player.stop() }
+        .onDisappear {
+            hideTask?.cancel()
+            hideTask = nil
+            player.stop()
+        }
+    }
+
+    private var transport: some View {
+        VStack(spacing: 18) {
+            Text(recording.title)
+                .font(.system(size: 38, weight: .semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+            ProgressView(value: max(0, min(position, duration)), total: max(1, duration))
+                .tint(.white)
+            HStack(spacing: 32) {
+                Text(clock(position)).monospacedDigit()
+                Spacer()
+                Button { seek(by: -30) } label: {
+                    Image(systemName: "gobackward.30")
+                }.focused($focused, equals: .rewind)
+                Button { togglePlayback() } label: {
+                    Image(systemName: playing ? "pause.fill" : "play.fill")
+                }.focused($focused, equals: .play)
+                Button { seek(by: 30) } label: {
+                    Image(systemName: "goforward.30")
+                }.focused($focused, equals: .forward)
+                Spacer()
+                Text(clock(duration)).monospacedDigit()
+                Button(String(localized: "Close"), action: close)
+                    .focused($focused, equals: .close)
+            }
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 100)
+        .padding(.top, 70)
+        .padding(.bottom, 64)
+        .background {
+            LinearGradient(colors: [.clear, .black.opacity(0.86)],
+                           startPoint: .top, endPoint: .bottom)
+                .allowsHitTesting(false)
+        }
+        .onAppear { focused = .play }
+    }
+
+    private func revealControls() {
+        guard ready, failure == nil else { return }
+        if !controlsVisible {
+            withAnimation(.easeOut(duration: 0.18)) { controlsVisible = true }
+        }
+        scheduleHide()
+    }
+
+    private func hideControls() {
+        hideTask?.cancel()
+        hideTask = nil
+        withAnimation(.easeOut(duration: 0.2)) { controlsVisible = false }
+        focused = .video
+    }
+
+    private func scheduleHide() {
+        hideTask?.cancel()
+        hideTask = nil
+        guard controlsVisible, playing, failure == nil else { return }
+        hideTask = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(5))
+            guard !Task.isCancelled, playing, failure == nil else { return }
+            hideControls()
+        }
+    }
+
+    private func seek(by seconds: TimeInterval) {
+        revealControls()
+        Task { await player.seekRelative(by: seconds) }
     }
 
     private func togglePlayback() {
-        if player.isPlaying { player.pause() } else { player.play() }
+        if player.isPlaying {
+            player.pause()
+            playing = false
+            revealControls()
+        } else {
+            player.play()
+            playing = true
+            revealControls()
+        }
     }
 
     private func clock(_ value: TimeInterval) -> String {
