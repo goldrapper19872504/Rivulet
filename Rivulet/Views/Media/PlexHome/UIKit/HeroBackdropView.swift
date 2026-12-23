@@ -159,6 +159,17 @@ final class HeroBackdropView: UIView {
     /// the placeholder.
     func setBackdrop(url: URL?, item: MediaItemRef? = nil, host: UIViewController? = nil, paging: HeroPageDirection? = nil,
                      titleCheck: HeroTitleCheck? = nil) {
+        // Give the Emby feature's text a stronger left-to-right scrim while
+        // preserving the existing backdrop and video lifecycle for other providers.
+        let emby = item.map { MediaProviderRegistry.shared.kind(of: $0.providerID) == .emby } ?? false
+        if let scrim = scrimLayers.first {
+            CATransaction.begin()
+            CATransaction.setDisableActions(true)
+            scrim.colors = [UIColor.black.withAlphaComponent(emby ? 0.78 : 0.14).cgColor,
+                            UIColor.clear.cgColor]
+            scrim.endPoint = CGPoint(x: emby ? 0.66 : 0.41, y: 0.5)
+            CATransaction.commit()
+        }
         // The clip follows the title, not the artwork: episodes share images.
         if url != currentURL {
             isChangingBackdrop = true

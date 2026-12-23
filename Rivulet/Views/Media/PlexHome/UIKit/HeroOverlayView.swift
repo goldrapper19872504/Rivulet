@@ -927,8 +927,10 @@ private final class MediaItemSlideView: UIView {
             ratingBadge.isHidden = true
         }
 
-        // Tagline: overview first sentence.
-        taglineLabel.text = tagline(for: item)
+        // Emby feature cards show a readable synopsis rather than a single sentence.
+        let isEmby = MediaProviderRegistry.shared.kind(of: item.ref.providerID) == .emby
+        taglineLabel.numberOfLines = isEmby ? 3 : 2
+        taglineLabel.text = isEmby ? item.overview : tagline(for: item)
 
         // An episode's slide is its show's: the show's logo and name.
         let title = item.kind == .episode ? (item.seriesTitle ?? item.title) : item.title

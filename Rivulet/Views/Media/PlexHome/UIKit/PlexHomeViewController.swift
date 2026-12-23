@@ -3155,9 +3155,27 @@ final class PlexHomeViewController: UIViewController {
         return section
     }
 
+    // Emby keeps a cinematic feature at the top, but reserves more space for the first shelf.
+    // Scope the alternative layout to Emby video content: mixed servers, Plex and Live TV keep their existing geometry.
+    private static func isEmbyVideo(_ item: MediaItem) -> Bool {
+        guard MediaProviderRegistry.shared.kind(of: item.ref.providerID) == .emby else { return false }
+        return item.kind == .movie || item.kind == .show || item.kind == .season || item.kind == .episode
+    }
+
+    private static func usesEmbyArtworkShelf(_ section: HomeSectionData) -> Bool {
+        guard section.kind == .recentlyAdded, !section.items.isEmpty else { return false }
+        return section.items.allSatisfy { isEmbyVideo($0) }
+    }
+
+    private var usesCompactEmbyHero: Bool {
+        guard let section = sectionsSnapshot.first(where: { $0.kind == .hero }),
+              !section.heroMediaItems.isEmpty else { return false }
+        return section.heroMediaItems.allSatisfy { Self.isEmbyVideo($0) }
+    }
+
     private func makeHeroSectionLayout() -> NSCollectionLayoutSection {
         let itemSize = NSCollectionLayoutSize(widthDimension: .fractionalWidth(1),
-                                              heightDimension: .absolute(Self.heroHeight))
+                                              heightDimension: .absolute(heroHeight))
         let item = NSCollectionLayoutItem(layoutSize: itemSize)
         let group = NSCollectionLayoutGroup.horizontal(layoutSize: itemSize, subitems: [item])
         let section = NSCollectionLayoutSection(group: group)
@@ -3172,10 +3190,10 @@ final class PlexHomeViewController: UIViewController {
 
     /// The hero section: the screen less 200 pt. The first shelf starts 4 pt inside its bottom edge
     /// (negative gap), which puts the first row title at Apple's y 887.5 on a 1080 pt screen.
-    private static var heroHeight: CGFloat { max(400, UIScreen.main.bounds.height - 200) }
+    private var heroHeight: CGFloat { max(400, UIScreen.main.bounds.height - (usesCompactEmbyHero ? 380 : 200)) }
     private static let heroShelfGap: CGFloat = -4
     /// The line the backdrop's bottom catches up with, 80 pt above the first shelf's top.
-    private static var heroBackdropFloor: CGFloat { heroHeight + heroShelfGap - 80 }
+    private var heroBackdropFloor: CGFloat { heroHeight + Self.heroShelfGap - 80 }
 
     /// Nothing covers Home, so a hero page change would be seen. Checks the
     /// window's root: the carousel and player present from the shell, not here.
@@ -3188,7 +3206,7 @@ final class PlexHomeViewController: UIViewController {
     /// (see ShelfRowCell for why and for the landing math).
     private func makeHubSectionLayout(section: HomeSectionData, isContinueWatching: Bool,
                                       tile override: MediaRowMetrics.Tile? = nil) -> NSCollectionLayoutSection {
-        let tile = override ?? (isContinueWatching
+        let tile = override ?? ((isContinueWatching || Self.usesEmbyArtworkShelf(section))
             ? MediaRowMetrics.continueWatching
             : section.isEpisodeRow ? EpisodeCollectionCell.searchTile
             : (section.isMusic ? MediaRowMetrics.music : MediaRowMetrics.poster))
@@ -3284,7 +3302,8 @@ final class PlexHomeViewController: UIViewController {
             style: section.headerStyle,
             loadedCount: loadedCount,
             totalCount: section.totalSize,
-            sourceBadge: section.sourceBadge
+            sourceBadge: section.sourceBadge,
+            color: Self.usesEmbyArtworkShelf(section) ? UIColor.white : nil
         )
     }
 
@@ -3976,7 +3995,11 @@ final class PlexHomeViewController: UIViewController {
         let sections = computeSections()
         let computeMs = Int((ProcessInfo.processInfo.systemUptime - computeStart) * 1000)
         if computeMs > 200 { StartupTimer.mark("  computeSections \(computeMs)ms") }
+        let previousHeroHeight = heroHeight
+        let previousArtworkRows = Set(sectionsSnapshot.filter { Self.usesEmbyArtworkShelf($0) }.map(\.id))
         sectionsSnapshot = sections
+        let artworkRows = Set(sections.filter { Self.usesEmbyArtworkShelf($0) }.map(\.id))
+        let embyLayoutChanged = previousHeroHeight != heroHeight || previousArtworkRows != artworkRows
 
         let applyStart = ProcessInfo.processInfo.systemUptime
         defer {
@@ -4037,6 +4060,7 @@ final class PlexHomeViewController: UIViewController {
             snapshot.appendItems(deduped, toSection: section.id)
         }
         dataSource.apply(snapshot, animatingDifferences: animated)
+        if embyLayoutChanged { collectionView.collectionViewLayout.invalidateLayout() }
         revendHomeMediaHeroIfChanged(sections)
         // Shelf rows keep a single diffable identity, so content growth /
         // refresh inside a row must be pushed to the visible cells by hand.
@@ -4157,7 +4181,7 @@ final class PlexHomeViewController: UIViewController {
         }
         cell.liftingHeader = { [weak self] in self?.shelfHeaderText(sectionID: sectionID) }
         cell.configure(
-            kind: section.kind == .continueWatching ? .continueWatching
+            kind: (section.kind == .continueWatching || Self.usesEmbyArtworkShelf(section)) ? .continueWatching
                 : section.kind == .liveChannels ? .homeLive
                 : section.kind == .searchPeople ? .person
                 : section.isEpisodeRow ? .episode : (section.isMusic ? .music : .poster),
@@ -4279,6 +4303,14 @@ final class PlexHomeViewController: UIViewController {
             // Select and hold reach the row (`handleShelfTap`, the tile menu); the card's own handlers stay unset.
             let cell = innerCV.dequeueReusableCell(withReuseIdentifier: EpisodeCollectionCell.reuseID, for: indexPath) as! EpisodeCollectionCell
             cell.configure(searchResult: section.items[indexPath.item])
+            return cell
+        case .recentlyAdded where Self.usesEmbyArtworkShelf(section):
+            let cell = innerCV.dequeueReusableCell(withReuseIdentifier: ContinueWatchingCell.reuseID, for: indexPath) as! ContinueWatchingCell
+            let item = section.items[indexPath.item]
+            cell.configure(item: item, browseArtwork: true)
+            cell.setCaption(for: Self.shelfCaptionHeight(section) > 0 ? item : nil)
+            let ahead = (indexPath.item + 1)..<min(indexPath.item + 5, section.items.count)
+            ContinueWatchingCell.prewarm(section.items[ahead], scale: innerCV.traitCollection.displayScale)
             return cell
         case .recentlyAdded, .recommendations, .discoverList, .searchGrid:
             let cell = innerCV.dequeueReusableCell(withReuseIdentifier: PosterCell.reuseID, for: indexPath) as! PosterCell
@@ -4974,6 +5006,10 @@ final class PlexHomeViewController: UIViewController {
         }
         mergedCWOthers = cwOthers
 
+        // Additional genre shelves are derived only from the user's visible Emby recent rows.
+        // They are discovery shortcuts, not an unfiltered query across hidden libraries.
+        sections.append(contentsOf: Self.embyGenreSections(from: sections))
+
         if showsYearInReview {
             // Under Continue Watching, or under the hero when there is none.
             let anchor = sections.lastIndex { $0.kind == .continueWatching }
@@ -5019,6 +5055,33 @@ final class PlexHomeViewController: UIViewController {
         }
 
         return sections
+    }
+
+    /// Only genres with several distinct titles are worth a shelf. Preserve the
+    /// server's names and the order of its actual items; no synthetic recommendations.
+    private static func embyGenreSections(from sections: [HomeSectionData]) -> [HomeSectionData] {
+        let recent = sections.filter { usesEmbyArtworkShelf($0) && $0.hubIdentifier?.lowercased().contains("recentlyadded") == true }
+        var seen = Set<MediaItemRef>()
+        var byGenre: [String: [MediaItem]] = [:]
+        for item in recent.flatMap(\.items) where item.kind == .movie || item.kind == .show {
+            guard seen.insert(item.ref).inserted else { continue }
+            for genre in Set(item.genres ?? []) where !genre.isEmpty {
+                byGenre[genre, default: []].append(item)
+            }
+        }
+        let genres = byGenre.keys.filter { (byGenre[$0]?.count ?? 0) >= 3 }.sorted {
+            let lhs = byGenre[$0]?.count ?? 0
+            let rhs = byGenre[$1]?.count ?? 0
+            return lhs == rhs ? $0 < $1 : lhs > rhs
+        }
+        return genres.prefix(6).compactMap { genre in
+            guard let items = byGenre[genre] else { return nil }
+            let id = HomeSectionID(raw: "rivulet.emby.genre:\(genre)")
+            return .hub(id: id,
+                        title: "\(genre) · " + String(localized: "Recently Added"),
+                        items: Array(items.prefix(16)),
+                        isContinueWatching: false, hubKey: nil, hubIdentifier: nil)
+        }
     }
 
     /// Home's rows with two servers, never merged: each server's Continue
@@ -6549,7 +6612,9 @@ final class PlexHomeViewController: UIViewController {
         }
         // Skip Preview (#416, #593): the tapped tile alone grows into its expanded detail.
         // An episode keeps its hero and Play, with the show's seasons below.
-        let skipPreview = SettingsStore.bool("skipPreviewCarousel", default: false)
+        let embyArtworkRow = shelfSection(id: HomeSectionID(raw: sourceRowID))
+            .map { Self.usesEmbyArtworkShelf($0) } ?? false
+        let skipPreview = embyArtworkRow || SettingsStore.bool("skipPreviewCarousel", default: false)
         if skipPreview {
             guard items.indices.contains(selectedIndex) else { return }
             if items[selectedIndex].kind == .season { selectMediaItem(items[selectedIndex]); return }
@@ -6864,7 +6929,7 @@ final class PlexHomeViewController: UIViewController {
             guard let heroAttrs = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: heroIndex))
             else { return nil }
             // Ends the showcase transition here: backdrop floor at meetY, row title at ~390, as Apple's.
-            target = heroAttrs.frame.minY + Self.heroBackdropFloor - HeroBackdropView.meetY
+            target = heroAttrs.frame.minY + heroBackdropFloor - HeroBackdropView.meetY
         } else {
             guard let attrs = collectionView.layoutAttributesForItem(at: IndexPath(item: 0, section: sectionIndex))
             else { return nil }
@@ -7934,7 +7999,7 @@ extension PlexHomeViewController: UICollectionViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) {
         guard scrollView === collectionView else { return }
         let offset = scrollView.contentOffset.y
-        let shelfTop = Self.heroBackdropFloor
+        let shelfTop = heroBackdropFloor
         backdropView.applyScrollOffset(offset, shelfTop: shelfTop)
         let showcase = HeroBackdropView.showcasePercentage(offset, shelfTop: shelfTop)
         for case let heroCell as HeroOverlayCell in collectionView.visibleCells {

@@ -178,6 +178,7 @@ final class ContinueWatchingCell: UICollectionViewCell {
     // MARK: - Configure
 
     func configure(item: PlexMetadata) {
+        infoBar.isHidden = false
         // Title-logo view fetches the clearLogo asynchronously (with a
         // text fallback if there is none).
         let url = artworkURL(for: item)
@@ -191,6 +192,12 @@ final class ContinueWatchingCell: UICollectionViewCell {
 
     /// MediaItem path. All artwork URLs are already resolved — no serverURL/token needed.
     func configure(item: MediaItem) {
+        configure(item: item, browseArtwork: false)
+    }
+
+    func configure(item: MediaItem, browseArtwork: Bool) {
+        // Discovery cards use the artwork and title only, not the resume controls.
+        infoBar.isHidden = browseArtwork
         let (logoURL, url) = Self.urls(for: item)
         // The show's name, as on the Plex path: the still and logo are the show's too.
         titleLogoView.configure(logoURL: logoURL, fallbackTitle: item.seriesTitle ?? item.title, artworkURL: url)
