@@ -194,7 +194,7 @@ final class LiveCardCell: UICollectionViewCell {
             setPill(nil, color: .clear)
             progressTrack.isHidden = true
             load(art: nil)
-            load(logo: nil, asFallback: false)
+            load(logo: [], asFallback: false)
             load(field: nil)
             measureTask?.cancel()
             return
